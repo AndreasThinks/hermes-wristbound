@@ -198,11 +198,18 @@ function createService(env) {
   var secure = env.secure, local = env.local, http = env.fetch, Socket = env.WebSocket;
   var now = env.now || Date.now;
   var timeouts = Object.assign({}, TIMEOUTS, env.timeouts || {});
-  // The phone's plugin host has no timers (the emulator's does). Referring to a missing
-  // setTimeout here would throw before any handler is registered, so without timers a send
-  // simply relies on the host's own per-request limit.
-  var later = env.setTimeout || (typeof setTimeout === 'function' ? setTimeout : function () { return null; });
-  var cancelLater = env.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : function () {});
+  // Pebble Android blocks timer globals with throwing getters; even a typeof
+  // check can fail there. Fall back to the host's own request limit.
+  var schedule = env.setTimeout, cancel = env.clearTimeout;
+  try {
+    var candidateSchedule = schedule || globalThis.setTimeout;
+    var candidateCancel = cancel || globalThis.clearTimeout;
+    schedule = candidateSchedule;
+    cancel = candidateCancel;
+  } catch (e) { /* The host does not expose timers. */ }
+  var hasTimers = typeof schedule === 'function' && typeof cancel === 'function';
+  var later = hasTimers ? schedule : function () { return null; };
+  var cancelLater = hasTimers ? cancel : function () {};
 
   function readLocal(key) { try { return JSON.parse(local.getItem(key)) || null; } catch (e) { return null; } }
   function writeLocal(key, value) {

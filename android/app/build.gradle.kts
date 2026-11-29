@@ -11,8 +11,8 @@ android {
         applicationId = "dev.wristbound.companion"
         minSdk = 29
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.6.15"
+        versionCode = 22
+        versionName = "0.6.16"
     }
 
     buildTypes {

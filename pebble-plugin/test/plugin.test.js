@@ -519,23 +519,33 @@ test('a declined prompt cancels its arm', async () => {
 });
 
 
-test('the script registers every handler in a host without timers, like the phone', async () => {
-  const vm = require('node:vm');
-  const fs = require('node:fs');
-  const handlers = {};
-  const store = {};
-  const Pebble = {
-    registerActionHandler: fn => { handlers.action = fn; },
-    registerSourceHandler: fn => { handlers.source = fn; },
-    registerConfigHandler: fn => { handlers.config = fn; },
-    secureStorage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
-  };
-  const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
-  // No setTimeout, clearTimeout, WebSocket or module: only what the phone's plugin host provides.
-  const context = vm.createContext({ Pebble, localStorage, fetch: async () => { throw new Error('offline'); }, console: { log() {} } });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/plugin/index.js'), 'utf8'), context);
-  assert.deepEqual(Object.keys(handlers).sort(), ['action', 'config', 'source']);
-  const reply = await new Promise(resolve => handlers.config({ type: 'status' }, resolve));
-  assert.equal(reply.signedIn, false);
-  assert.equal(reply.freshPhrase, 'New Hermes session');
-});
+for (const timerMode of ['missing', 'blocked']) {
+  test(`the script registers every handler with ${timerMode} timer globals`, async () => {
+    const vm = require('node:vm');
+    const fs = require('node:fs');
+    const handlers = {};
+    const store = {};
+    const Pebble = {
+      registerActionHandler: fn => { handlers.action = fn; },
+      registerSourceHandler: fn => { handlers.source = fn; },
+      registerConfigHandler: fn => { handlers.config = fn; },
+      secureStorage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+    };
+    const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+    const context = vm.createContext({ Pebble, localStorage, fetch: async () => { throw new Error('offline'); }, console: { log() {} } });
+    if (timerMode === 'blocked') {
+      // Pebble Android 2.0.0's LOCKDOWN_JS installs getters, not undefined values.
+      vm.runInContext(`['setTimeout', 'clearTimeout'].forEach(function (key) {
+        Object.defineProperty(globalThis, key, {
+          get: function () { throw new Error(key + ' is not available to plugins'); },
+          configurable: true,
+        });
+      });`, context);
+    }
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/plugin/index.js'), 'utf8'), context);
+    assert.deepEqual(Object.keys(handlers).sort(), ['action', 'config', 'source']);
+    const reply = await new Promise(resolve => handlers.config({ type: 'status' }, resolve));
+    assert.equal(reply.signedIn, false);
+    assert.equal(reply.freshPhrase, 'New Hermes session');
+  });
+}
