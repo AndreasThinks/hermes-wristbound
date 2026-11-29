@@ -198,7 +198,11 @@ function createService(env) {
   var secure = env.secure, local = env.local, http = env.fetch, Socket = env.WebSocket;
   var now = env.now || Date.now;
   var timeouts = Object.assign({}, TIMEOUTS, env.timeouts || {});
-  var later = env.setTimeout || setTimeout, cancelLater = env.clearTimeout || clearTimeout;
+  // The phone's plugin host has no timers (the emulator's does). Referring to a missing
+  // setTimeout here would throw before any handler is registered, so without timers a send
+  // simply relies on the host's own per-request limit.
+  var later = env.setTimeout || (typeof setTimeout === 'function' ? setTimeout : function () { return null; });
+  var cancelLater = env.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : function () {});
 
   function readLocal(key) { try { return JSON.parse(local.getItem(key)) || null; } catch (e) { return null; } }
   function writeLocal(key, value) {
