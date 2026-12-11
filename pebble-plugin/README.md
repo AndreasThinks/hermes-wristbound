@@ -19,7 +19,7 @@ dashboard as the companion ([docs/HERMES_API.md](../docs/HERMES_API.md)).
 3. Open **Apps → Plugins → Hermes → Settings**. Enter your Hermes **dashboard** address over HTTPS, not the general API port, such as a private Tailscale HTTPS endpoint reachable from your phone. Paste the session token.
 4. Sign in and choose a **Destination**. Index can then send a request with “Tell Hermes …”. Open Hermes to see the reply. The send receipt confirms acceptance, not completion.
 
-**The plugin signs in with the dashboard session token only.** The Pebble app's `fetch` always follows redirects, so the plugin cannot complete password sign-in on stock Hermes, and the old server patch that made it possible was lost on every Hermes update. The token does not expire and opens the whole dashboard: keep it secret, and change the value and restart the dashboard to revoke it. Leave `dashboard.session_token_auth.enabled` unset or `true`. Background is in the [dashboard compatibility notes](compatibility/README.md). Do not expose a loopback-only dashboard to the internet.
+**The plugin signs in with the dashboard session token only.** The Pebble app's `fetch` always follows redirects, so the plugin cannot complete password sign-in on stock Hermes, and the old server patch that made it possible was lost on every Hermes update, so it has been removed. The token does not expire and opens the whole dashboard: keep it secret, and change the value and restart the dashboard to revoke it. Leave `dashboard.session_token_auth.enabled` unset or `true`. Background is in the [dashboard compatibility notes](compatibility/README.md). Do not expose a loopback-only dashboard to the internet.
 
 ## Choose where Index sends
 

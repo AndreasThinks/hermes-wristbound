@@ -70,6 +70,37 @@ for method in ["session.resume", "session.create", "prompt.submit", "gateway.pin
 for event in ["gateway.ready", "sessions.changed", "message.start", "message.delta", "message.complete", "tool.start"]:
     check(f'"{event}"' in gateway, f"gateway event {event} not found in tui_gateway/")
 
+# -- canonical gateway params (pydantic models with extra="forbid": an unknown key is refused) ---
+def class_fields(path: str, name: str) -> dict[str, str] | None:
+    """Annotated fields of class ``name`` in ``path``, as source text, or None if it is gone."""
+    file = root / path
+    if not file.exists():
+        return None
+    for node in ast.walk(ast.parse(file.read_text())):
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            return {n.target.id: ast.unparse(n.annotation) for n in node.body
+                    if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}
+    return None
+
+
+contracts = "tui_gateway/contracts"
+create = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalCreateParams")
+check(create is not None and "'gui'" in create.get("source", "").replace('"', "'"),
+      f"session.create no longer accepts source 'gui' (CanonicalCreateParams.source: {create and create.get('source')})")
+resume = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalResumeParams")
+for field in ["session_id", "omit_messages"]:
+    check(resume is not None and field in resume, f"session.resume no longer takes {field} (CanonicalResumeParams)")
+submit = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalSubmitParams")
+for field in ["submission_id", "queued", "text"]:
+    check(submit is not None and field in submit, f"prompt.submit no longer takes {field} (CanonicalSubmitParams)")
+admission = class_fields(f"{contracts}/canonical.py", "AdmissionStatus")
+statuses = (admission or {}).get("status", "")
+for status in ["queued", "started", "unknown", "terminal"]:
+    check(f"'{status}'" in statuses.replace('"', "'"), f"admission status {status} is gone (AdmissionStatus.status: {statuses})")
+check(set(re.findall(r"['\"](\w+)['\"]", statuses)) <= {"queued", "started", "unknown", "terminal"},
+      f"admission has a status Wristbound does not handle (AdmissionStatus.status: {statuses})")
+check('"session_authority"' in gateway, "gateway.ready no longer advertises session_authority")
+
 # -- dashboard routes and sign-in --------------------------------------------------------------
 web = sources("hermes_cli")
 for route in ["/api/status", "/api/sessions", "/api/auth/providers", "/api/auth/ws-ticket", "/api/ws",

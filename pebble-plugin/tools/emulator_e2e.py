@@ -14,7 +14,6 @@ monkey.patch_all()
 import json
 import logging
 import os
-import secrets
 import subprocess
 from pathlib import Path
 import socket
@@ -64,24 +63,10 @@ def app(environ, start):
         return gateway(environ, query)
     if path == '/api/status':
         return respond(start, '200 OK', {'auth_required': True})
-    if path == '/api/auth/providers':
-        return respond(start, '200 OK', {'providers': [{'name': 'basic', 'display_name': 'Password', 'supports_password': True}]})
-    if path == '/auth/native/authorize':
-        STATE['authorize_state'] = query['state'][0]
-        assert query.get('response_mode') == ['json']
-        return respond(start, '200 OK', {'native_password': True}, [
-            ('Set-Cookie', 'hermes_session_pkce=PKCE; Path=/; Secure; HttpOnly')])
-    if path == '/auth/password-login':
-        body = json.loads(environ['wsgi.input'].read() or b'{}')
-        native = 'hermes_session_pkce=PKCE' in environ.get('HTTP_COOKIE', '')
-        STATE['logins'].append({'native': native, 'user': body.get('username')})
-        if body.get('password') != 'pw':
-            return respond(start, '401 Unauthorized', {'detail': 'Invalid credentials'})
-        if not native or body.get('native_only') is not True:
-            return respond(start, '400 Bad Request', {'detail': 'Native sign-in unavailable'})
-        return respond(start, '200 OK', {'ok': True, 'next': 'http://127.0.0.1/wristbound?code=CODE&state=' + STATE['authorize_state']})
-    if path == '/auth/native/token':
-        return respond(start, '200 OK', {'access_token': 'AT-NATIVE', 'refresh_token': 'RT-NATIVE', 'expires_at': 4e9, 'provider': 'basic'})
+    if path.startswith('/auth/') or path == '/api/auth/providers':
+        # The plugin no longer runs any password sign-in step; record one if it does.
+        STATE['logins'].append(path)
+        return respond(start, '404 Not Found', {'detail': 'not found'})
     token = environ.get('HTTP_X_HERMES_SESSION_TOKEN', '')
     if token:
         if token != 'TOK':
@@ -178,7 +163,7 @@ def main(pbw_path):
 
     with patch.object(requests.Session, 'send', send_with_test_ca):
         results = {'manifest_problems': problems}
-        results['password_off'] = config({'type': 'connect', 'base': BASE, 'username': 'andreas', 'password': 'pw', 'auth_entropy': list(secrets.token_bytes(56))})
+        results['password_off'] = config({'type': 'connect', 'base': BASE, 'username': 'andreas', 'password': 'pw'})
         results['bad_token'] = config({'type': 'connect', 'base': BASE, 'token': 'WRONG'})
         results['connect'] = config({'type': 'connect', 'base': BASE, 'token': 'TOK'})
         results['configured'] = plugin.read('agent', 'configured', None, None)

@@ -140,7 +140,7 @@ Without the voice plugin, Index still sends your message, and the receipt says *
 | No incoming alert | Monitoring state, background switch when closed, permissions, text/audio policy, and a new reply after the initial baseline. |
 | Audio marker but no sound | Open the reply's action menu and explicitly choose an output. Audio markers alone do not start playback. |
 | Quick launch seems absent | It is in the companion app under Watch > Quick Launch opens on, not on the watch. |
-| Index plugin will not sign in | Set `HERMES_DASHBOARD_SESSION_TOKEN` on the dashboard, restart it, and paste the same value; the address must be HTTPS. Password sign-in is not offered by the plugin. |
+| Index plugin will not sign in | Set `HERMES_DASHBOARD_SESSION_TOKEN` on the dashboard, restart it, and paste the same value into **Session token**. Password sign-in is not offered by the plugin. |
 | Index says *No voice reply* | The voice plugin is not installed or not enabled on the Hermes host, or the dashboard was not restarted after installing it. |
 | APK will not update | Read the signing-certificate warning above; preserve data/sign-in before any uninstall. |
 
