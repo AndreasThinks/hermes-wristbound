@@ -197,6 +197,7 @@ function isMessagingSource(source) { return MESSAGING_SOURCES.indexOf(String(sou
 function createService(env) {
   var secure = env.secure, local = env.local, http = env.fetch, Socket = env.WebSocket;
   var now = env.now || Date.now;
+  var nextSubmissionId = 0;
   var timeouts = Object.assign({}, TIMEOUTS, env.timeouts || {});
   // Pebble Android blocks timer globals with throwing getters; even a typeof
   // check can fail there. Fall back to the host's own request limit.
@@ -462,7 +463,7 @@ function createService(env) {
       var pending = {};
       var nextId = 1;
       var finished = false;
-      var state = { sent: false };
+      var state = { sent: false, sessionAuthority: false };
       // Nothing from Hermes at all: never sent.
       var readyTimer = later(function () {
         finish(PluginError('PLUGIN_UNAVAILABLE', 'Hermes did not answer in time; not sent'));
@@ -482,6 +483,9 @@ function createService(env) {
       function call(method, params, isSubmit) {
         return new Promise(function (ok, fail) {
           var id = 'p' + (nextId++);
+          if (method === 'prompt.submit' && state.sessionAuthority) {
+            params = Object.assign({}, params, { submission_id: 'index-' + String(now()) + '-' + String(++nextSubmissionId) });
+          }
           var timer = later(function () {
             delete pending[id];
             finish(state.sent
@@ -503,6 +507,7 @@ function createService(env) {
         try { frame = JSON.parse(typeof event.data === 'string' ? event.data : String(event.data)); } catch (e) { return; }
         if (frame.method === 'event') {
           if (frame.params && frame.params.type === 'gateway.ready') {
+            state.sessionAuthority = !!(frame.params.payload && frame.params.payload.session_authority === true);
             cancelLater(readyTimer);
             Promise.resolve().then(function () { return steps(call, state); })
               .then(function (value) { finish(null, value); }, function (error) { finish(error); });
@@ -607,7 +612,7 @@ function createService(env) {
         runtime = resumed.session_id;
         stored = target.id;
       } else {
-        var created = await call('session.create', { source: 'webui' });
+        var created = await call('session.create', { source: 'gui' });
         runtime = created.session_id;
         stored = created.stored_session_id;
       }
@@ -618,7 +623,12 @@ function createService(env) {
         declined.notSent = true;
         throw declined;
       }
-      if (ack.status !== 'streaming' && ack.status !== 'queued') {
+      if (ack.status === 'unknown' || ack.status === 'terminal') {
+        // A canonical terminal receipt can mean completed, interrupted, rejected or cancelled;
+        // admission status alone is not enough to claim success or safe non-delivery.
+        return { stored: stored, queued: false, uncertain: true };
+      }
+      if (ack.status !== 'started' && ack.status !== 'streaming' && ack.status !== 'queued') {
         throw PluginError('UNKNOWN', 'Hermes did not confirm delivery; check Hermes before sending again');
       }
       return { stored: stored, queued: ack.status === 'queued' };
@@ -642,7 +652,8 @@ function createService(env) {
     }
     var where = target ? (target.ongoing ? 'your ongoing Index conversation' : '"' + target.title + '"') : 'a new Hermes session';
     return {
-      text: (outcome.queued ? 'Queued for ' : 'Sent to ') + where + '.' +
+      text: (outcome.uncertain ? 'Accepted by Hermes; outcome unknown for ' : outcome.queued ? 'Queued for ' : 'Sent to ') + where + '.' +
+        (outcome.uncertain ? ' Check Hermes before sending again.' : '') +
         (voice === false ? ' No voice reply: the Hermes voice plugin is not set up.' : ''),
       refreshed: ['agent/chats', 'hermes/status'],
       session_id: outcome.stored || null,

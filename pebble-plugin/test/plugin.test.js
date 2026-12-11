@@ -16,7 +16,7 @@ function socketClass(handlers, log) {
     constructor(url) {
       this.url = url; log.push({ open: url });
       if (handlers.ready === 'hang') return;
-      setImmediate(() => this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready' } }) }));
+      setImmediate(() => this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: handlers.sessionAuthority !== false } } }) }));
     }
     send(raw) {
       const frame = JSON.parse(raw); log.push(frame);
@@ -24,9 +24,23 @@ function socketClass(handlers, log) {
       const handler = handlers[frame.method];
       setImmediate(() => {
         if (!handler) return this.onclose({ code: 1006 });
-        const out = handler(frame.params, this);
+        let out = handler(frame.params, this);
         if (out === 'drop') return this.onclose({ code: 1006 });
         if (out === 'hang') return;
+        // Normalize older scenario shorthand into canonical receipts at the mock boundary.
+        // The plugin itself only sees the real server's admission contract.
+        if (frame.method === 'session.create' && out && !out.error) {
+          assert.ok(['cli', 'tui', 'gui', 'acp', 'tool', 'oneshot'].includes(frame.params.source));
+        }
+        if (frame.method === 'prompt.submit' && out && !out.error) {
+          if (handlers.sessionAuthority !== false) {
+            assert.equal(typeof frame.params.submission_id, 'string');
+            assert.ok(frame.params.submission_id.length > 0);
+          }
+          const legacy = { streaming: 'started', queued: 'queued' };
+          if (legacy[out.status]) out = { admission_id: 'a-test', ref: { profile_id: 'default', session_id: frame.params.session_id }, sequence: 1, status: legacy[out.status], outcome: null, authority_epoch: 1, execution_generation: 1 };
+          if (handlers.sessionAuthority !== false) assert.ok(['queued', 'started', 'unknown', 'terminal'].includes(out.status), 'canonical admission status');
+        }
         this.onmessage({ data: JSON.stringify(out.error ? { jsonrpc: '2.0', id: frame.id, error: out.error } : { jsonrpc: '2.0', id: frame.id, result: out }) });
       });
     }
@@ -75,8 +89,13 @@ function fixture({ routes = {}, gateway = {}, now = 1_800_000_000_000, timeouts 
   };
   const gatewayHandlers = {
     'session.resume': (p) => ({ session_id: 'rt-' + p.session_id, running: false }),
-    'session.create': () => ({ session_id: 'rt-new', stored_session_id: 's-new' }),
-    'prompt.submit': () => ({ status: 'streaming', user_row_id: '41' }),
+    'session.create': (p) => {
+      // Exact canonical Hermes create contract: source is an enum, not the Webapp's "webui" label.
+      assert.deepEqual(Object.keys(p), ['source']);
+      assert.ok(['cli', 'tui', 'gui', 'acp', 'tool', 'oneshot'].includes(p.source), 'canonical source enum');
+      return { session_id: 'rt-new', stored_session_id: 's-new' };
+    },
+    'prompt.submit': () => ({ admission_id: 'a-1', ref: { profile_id: 'default', session_id: 's' }, sequence: 1, status: 'started', outcome: null, authority_epoch: 1, execution_generation: 1 }),
     ...gateway,
   };
   f.env = {
@@ -187,10 +206,23 @@ test('send_to_agent with no chat starts a new session and closes the socket afte
   const methods = f.socketLog.filter((x) => x.method).map((x) => x.method);
   assert.deepEqual(methods, ['session.create', 'prompt.submit']);
   const submit = f.socketLog.find((x) => x.method === 'prompt.submit');
-  assert.deepEqual(submit.params, { session_id: 'rt-new', text: 'Book the dentist', queued: true });
+  assert.deepEqual(Object.fromEntries(Object.entries(submit.params).filter(([key]) => key !== 'submission_id')), { session_id: 'rt-new', text: 'Book the dentist', queued: true });
+  assert.match(submit.params.submission_id, /^index-\d+-\d+$/);
   assert.ok(f.socketLog.at(-1).close);
 });
 
+test('canonical unknown admission keeps routing and warns against resending', async () => {
+  const receipt = { admission_id: 'a-unknown', ref: { profile_id: 'default', session_id: 's-new' }, sequence: 3, status: 'unknown', outcome: null, authority_epoch: 1, execution_generation: 1 };
+  const f = fixture({ gateway: { 'prompt.submit': () => receipt } });
+  await f.signIn();
+  await f.service.config({ type: 'destination', destination: 'ongoing' });
+  const result = await f.service.action({ action: 'send_to_agent', args: { message: 'once' } });
+  assert.match(result.text, /outcome unknown/);
+  assert.match(result.text, /before sending again/);
+  assert.equal(result.session_id, 's-new');
+  assert.equal(f.socketLog.filter((x) => x.method === 'prompt.submit').length, 1);
+  assert.deepEqual(f.socketLog.find((x) => x.method === 'session.create').params, { source: 'gui' });
+});
 test('ongoing Index mode starts, continues, switches, and continues the replacement', async () => {
   let created = 0;
   const f = fixture({ gateway: { 'session.create': () => {
@@ -344,10 +376,8 @@ test('reply with voice arms the exact message, then sends the stock prompt.submi
   assert.equal(receipt.text, 'Sent to a new Hermes session.');
   assert.deepEqual(armed, [{ text: 'what is on today?' }]);
   const submits = f.socketLog.filter(x => x.method === 'prompt.submit');
-  assert.deepEqual(submits.map(x => x.params), [
-    { session_id: 'rt-new', text: 'default', queued: true },
-    { session_id: 'rt-new', text: 'what is on today?', queued: true },
-  ]);
+  assert.deepEqual(submits.map(x => x.params.text), ['default', 'what is on today?']);
+  assert.equal(new Set(submits.map(x => x.params.submission_id)).size, 2, 'separate logical turns have unique IDs');
   // Armed before the send, never after.
   const order = f.calls.map(c => c.key);
   assert.ok(order.indexOf(ARM) < order.lastIndexOf('POST /api/auth/ws-ticket'));
@@ -535,7 +565,7 @@ test('a declined prompt cancels its arm', async () => {
       [ARM]: () => json({ armed: true, arm_id: 7 }),
       [CANCEL]: () => { cancelled.push(7); return json({ cancelled: true }); },
     },
-    gateway: { 'prompt.submit': () => ({ status: 'rejected' }) },
+    gateway: { sessionAuthority: false, 'prompt.submit': () => ({ status: 'rejected' }) },
   });
   await f.signIn();
   await f.service.config({ type: 'voiceReplies', value: true });

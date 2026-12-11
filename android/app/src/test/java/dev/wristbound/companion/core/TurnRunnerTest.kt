@@ -25,6 +25,7 @@ import java.net.ConnectException
 class TurnRunnerTest {
     /** A scripted gateway: [answer] returns each call's result, or throws. */
     private class FakeGateway(
+        override val sessionAuthority: Boolean = true,
         val answer: suspend FakeGateway.(method: String, params: JsonObject, onSent: () -> Unit) -> JsonObject,
     ) : Gateway {
         val channel = Channel<GatewayEvent>(Channel.UNLIMITED)
@@ -40,6 +41,11 @@ class TurnRunnerTest {
                 return JsonObject(emptyMap())
             }
             calls += method to params
+            if (method == "prompt.submit" && sessionAuthority) {
+                assertEquals(setOf("session_id", "text", "queued", "submission_id"), params.keys)
+                assertEquals(true, params["queued"]?.jsonPrimitive?.content?.toBoolean())
+                assertEquals(true, params["submission_id"]?.jsonPrimitive?.content?.isNotBlank())
+            }
             return answer(method, params, onSent)
         }
 
@@ -95,11 +101,15 @@ class TurnRunnerTest {
     private val ok = obj("status" to "streaming")
 
     /** Answers resume/create/submit, then plays [after] once the prompt is in. */
-    private fun scripted(after: FakeGateway.() -> Unit) = FakeGateway { method, _, onSent ->
+    private fun scripted(after: FakeGateway.() -> Unit) = FakeGateway { method, params, onSent ->
         when (method) {
             "session.resume" -> obj("session_id" to "rt1", "running" to false)
-            "session.create" -> obj("session_id" to "rt1", "stored_session_id" to "20261022_new")
-            "prompt.submit" -> { onSent(); after(); ok }
+            "session.create" -> {
+                assertEquals(setOf("source"), params.keys)
+                assertEquals("gui", params["source"]?.jsonPrimitive?.content)
+                obj("session_id" to "rt1", "stored_session_id" to "20261022_new")
+            }
+            "prompt.submit" -> { onSent(); after(); obj("admission_id" to "a1", "ref" to obj("profile_id" to "default", "session_id" to "s"), "sequence" to 1, "status" to "started", "outcome" to JsonNull, "authority_epoch" to 1, "execution_generation" to 1) }
             else -> JsonObject(emptyMap())
         }
     }
@@ -199,7 +209,7 @@ class TurnRunnerTest {
                     emit("message.complete", obj("text" to "The turn we queued behind"))
                     emit("message.start")
                     emit("message.complete", obj("text" to "Ours"))
-                    obj("status" to "queued")
+                    obj("admission_id" to "a-queued", "ref" to obj("profile_id" to "default", "session_id" to "s"), "sequence" to 2, "status" to "queued", "outcome" to JsonNull, "authority_epoch" to 1, "execution_generation" to 1)
                 }
             }
         }
@@ -228,6 +238,20 @@ class TurnRunnerTest {
         assertEquals(0, api.submissions)
     }
 
+    @Test
+    fun unknownAndTerminalCanonicalReceiptsAreUncertainWithoutResubmission() = runTest {
+        for (status in listOf("unknown", "terminal")) {
+            val gateway = FakeGateway { method, _, onSent ->
+                if (method == "session.resume") obj("session_id" to "rt1") else {
+                    onSent()
+                    obj("admission_id" to "a-$status", "ref" to obj("profile_id" to "default", "session_id" to "s"), "sequence" to 1, "status" to status, "outcome" to "completed", "authority_epoch" to 1, "execution_generation" to 1)
+                }
+            }
+            val api = FakeApi(mutableListOf(gateway))
+            assertEquals(TurnOutcome.Uncertain("Hermes accepted the prompt but its outcome is not confirmed; check before resending"), run(api))
+            assertEquals(1, api.submissions)
+        }
+    }
     @Test
     fun rejectedSubmitIsAFailureNotUncertain() = runTest {
         val gateway = FakeGateway { method, _, _ ->
@@ -306,7 +330,7 @@ class TurnRunnerTest {
     }
 
     @Test
-    fun theAckedRowIdIdentifiesThePrompt() = runTest {
+    fun canonicalAdmissionReceiptHasNoUserRowIdSoRewrittenPromptIsUncertain() = runTest {
         val api = FakeApi(mutableListOf(), transcript = history)
         api.gateways += FakeGateway { method, _, onSent ->
             when (method) {
@@ -320,11 +344,14 @@ class TurnRunnerTest {
                     )
                     emit("message.start")
                     drop()
-                    obj("status" to "streaming", "user_row_id" to "7")
+                    obj("admission_id" to "a1", "ref" to obj("profile_id" to "default", "session_id" to "s"), "sequence" to 1, "status" to "started", "outcome" to JsonNull, "authority_epoch" to 1, "execution_generation" to 1)
                 }
             }
         }
-        assertEquals(TurnOutcome.Completed("By id"), run(api))
+        api.gateways += FakeGateway { method, _, _ ->
+            if (method == "session.resume") obj("session_id" to "rt2", "running" to false) else JsonObject(emptyMap())
+        }
+        assertEquals(TurnOutcome.Uncertain("Not sure Hermes got it; not resent"), run(api))
     }
 
     @Test

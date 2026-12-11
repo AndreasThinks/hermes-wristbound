@@ -114,14 +114,30 @@ class TurnRunner(
             }
             // queued=true: if a turn is already running here, wait behind it instead of
             // redirecting it, which is Hermes' default for a busy session.
+            val submitParams = buildList<Pair<String, Any?>> {
+                add("session_id" to runtime)
+                add("text" to text)
+                add("queued" to true)
+                if (gateway.sessionAuthority) add("submission_id" to java.util.UUID.randomUUID().toString())
+            }.let { params(*it.toTypedArray()) }
             val ack = gateway.call(
                 "prompt.submit",
-                params("session_id" to runtime, "text" to text, "queued" to true),
+                submitParams,
                 SUBMIT_TIMEOUT_MS,
                 onSent = { submitted = true },
             )
             userRow = ack.string("user_row_id")?.toLongOrNull()
-            val queued = ack.string("status") == "queued"
+            val admissionStatus = ack.string("status")
+            if (admissionStatus !in CANONICAL_ADMISSION_STATUSES) {
+                // The request has left the phone. An unrecognised receipt cannot justify a resend.
+                return TurnOutcome.Uncertain("Hermes accepted the prompt but returned an unknown admission status; check before resending")
+            }
+            if (admissionStatus == "unknown" || admissionStatus == "terminal") {
+                // A terminal receipt can represent success, cancellation, rejection or interruption;
+                // this receipt alone cannot safely resolve the user-visible outcome.
+                return TurnOutcome.Uncertain("Hermes accepted the prompt but its outcome is not confirmed; check before resending")
+            }
+            val queued = admissionStatus == "queued"
             onProgress(Protocol.Submit.WORKING, if (queued) "Queued behind a running turn" else "Hermes is working")
             return listen(gateway, runtime, awaitStart = queued, events)
                 ?: TurnOutcome.Uncertain("Still running; check later")
@@ -340,8 +356,9 @@ class TurnRunner(
         const val RESUME_TIMEOUT_MS = 60_000L
         /** Hermes acks `prompt.submit` once the turn thread starts; allow for a slow agent build. */
         const val SUBMIT_TIMEOUT_MS = 120_000L
-        /** Existing rich-chat source label, as Hermes-Relay uses; Hermes has no Wristbound-specific one. */
-        const val NEW_SESSION_SOURCE = "webui"
+        /** Canonical Hermes admission receipt statuses (gateway contract). */
+        val CANONICAL_ADMISSION_STATUSES = setOf("queued", "started", "unknown", "terminal", "streaming")
+        const val NEW_SESSION_SOURCE = "gui"
         const val TRANSCRIPT_WINDOW = 40
         const val CAPABILITIES_TIMEOUT_MS = 15_000L
         /** Hermes' approval answers, in the order the watch offers them. */

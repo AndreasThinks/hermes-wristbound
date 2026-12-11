@@ -52,6 +52,9 @@ interface Gateway : AutoCloseable {
     /** Events in arrival order. Closed, with the cause, when the socket ends. */
     val events: ReceiveChannel<GatewayEvent>
 
+    /** True when `gateway.ready.payload.session_authority` advertises canonical admission. */
+    val sessionAuthority: Boolean get() = false
+
     /**
      * Send one request and wait for its answer. Throws [GatewayRpcException] for an error
      * answer and [GatewayClosedException] if the socket ends first. [onSent] runs once the
@@ -88,6 +91,8 @@ class GatewaySocket private constructor() : Gateway, WebSocketListener() {
     private val ready = CompletableDeferred<Unit>()
     private val channel = Channel<GatewayEvent>(Channel.UNLIMITED)
     private lateinit var socket: WebSocket
+    @Volatile private var hasSessionAuthority = false
+    override val sessionAuthority: Boolean get() = hasSessionAuthority
     @Volatile private var closedCause: Throwable? = null
 
     override val events: ReceiveChannel<GatewayEvent> get() = channel
@@ -164,6 +169,7 @@ class GatewaySocket private constructor() : Gateway, WebSocketListener() {
                 val params = obj["params"] as? JsonObject ?: return
                 val type = params.string("type") ?: return
                 if (type == "gateway.ready") {
+                    hasSessionAuthority = (params["payload"] as? JsonObject)?.get("session_authority") == JsonPrimitive(true)
                     ready.complete(Unit)
                     return
                 }

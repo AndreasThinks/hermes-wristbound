@@ -103,7 +103,7 @@ def app(environ, start):
 def gateway(environ, query):
     ws = environ['wsgi.websocket']
     assert query.get('ticket') == ['TICKET'] or query.get('token') == ['TOK'], query
-    ws.send(json.dumps({'jsonrpc': '2.0', 'method': 'event', 'params': {'type': 'gateway.ready', 'payload': {}}}))
+    ws.send(json.dumps({'jsonrpc': '2.0', 'method': 'event', 'params': {'type': 'gateway.ready', 'payload': {'session_authority': True}}}))
     while True:
         raw = ws.receive()
         if raw is None:
@@ -112,6 +112,7 @@ def gateway(environ, query):
         frame = json.loads(raw)
         method, params = frame.get('method'), frame.get('params') or {}
         if method == 'session.create':
+            assert set(params) == {'source'} and params['source'] == 'gui', params
             STATE['creates'] = STATE.get('creates', 0) + 1
             k = STATE['creates']
             result = {'session_id': f'rt-s-new-{k}', 'stored_session_id': f's-new-{k}'}
@@ -124,8 +125,11 @@ def gateway(environ, query):
                 continue
             result = {'session_id': 'rt-' + params['session_id'], 'running': False}
         elif method == 'prompt.submit':
+            allowed = {'session_id', 'text', 'queued', 'submission_id'}
+            assert set(params) == allowed, params
+            assert isinstance(params['submission_id'], str) and params['submission_id'], params
             STATE['submits'].append(params)
-            result = {'status': 'streaming', 'user_row_id': '7'}
+            result = {'admission_id': f"admission-{len(STATE['submits'])}", 'ref': {'profile_id': 'default', 'session_id': params['session_id']}, 'sequence': len(STATE['submits']), 'status': 'started', 'outcome': None, 'authority_epoch': 1, 'execution_generation': 1}
         else:
             continue
         ws.send(json.dumps({'jsonrpc': '2.0', 'id': frame['id'], 'result': result}))
