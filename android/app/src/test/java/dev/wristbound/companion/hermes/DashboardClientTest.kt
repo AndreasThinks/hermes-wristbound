@@ -209,6 +209,7 @@ class DashboardClientTest {
             }
         }
         val gateway = client(MemoryStore(native("at-1"))).openGateway()
+        assertTrue(gateway.sessionAuthority)
         val result = gateway.call("session.resume", params("session_id" to "20261022_tg"))
         assertEquals("rt1", result["session_id"]!!.jsonPrimitive.content)
         val event = withTimeout(5_000) { gateway.events.receive() }
@@ -233,7 +234,7 @@ class DashboardClientTest {
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = closed.countDown()
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send("""{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"heartbeat":true}}}""")
+            webSocket.send("""{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"heartbeat":true,"session_authority":true}}}""")
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
