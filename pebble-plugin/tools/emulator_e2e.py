@@ -4,7 +4,8 @@ WebSocket, secureStorage) against a scripted Hermes dashboard, and check what He
     PEBBLE_PY=$(dirname $(readlink -f $(which pebble)))/python   # pebble-tool's interpreter
     NO_PROXY='*' $PEBBLE_PY tools/emulator_e2e.py build/pebble-plugin.pbw
 
-The fake dashboard implements non-redirecting native authorization over HTTPS. The temporary
+The fake dashboard takes a deployment session token over HTTPS and, like Hermes' canonical gateway,
+rejects unknown session.resume params. The temporary
 certificate is trusted by this process only. No watch, emulator or real Hermes is needed.
 """
 from gevent import monkey
@@ -42,7 +43,7 @@ def _resolve(host, *args, **kwargs):
     return _getaddrinfo('127.0.0.1' if host == HOST else host, *args, **kwargs)
 socket.getaddrinfo = _resolve
 
-STATE = {'submits': [], 'logins': [], 'socket_closed': 0, 'bearer': []}
+STATE = {'submits': [], 'logins': [], 'bad_params': [], 'socket_closed': 0, 'bearer': []}
 SESSIONS = [
     {'id': 's-groceries', 'title': 'Groceries', 'source': 'telegram', 'is_active': True, 'last_active': 1.8e9},
     {'id': 's-repo', 'title': 'Repo cleanup', 'source': 'cli', 'is_active': False, 'last_active': 1.79e9},
@@ -81,9 +82,15 @@ def app(environ, start):
         return respond(start, '200 OK', {'ok': True, 'next': 'http://127.0.0.1/wristbound?code=CODE&state=' + STATE['authorize_state']})
     if path == '/auth/native/token':
         return respond(start, '200 OK', {'access_token': 'AT-NATIVE', 'refresh_token': 'RT-NATIVE', 'expires_at': 4e9, 'provider': 'basic'})
-    if not auth.startswith('Bearer AT-'):
+    token = environ.get('HTTP_X_HERMES_SESSION_TOKEN', '')
+    if token:
+        if token != 'TOK':
+            return respond(start, '401 Unauthorized', {'detail': 'Unauthorized'})
+        STATE['bearer'].append('session-token')
+    elif not auth.startswith('Bearer AT-'):
         return respond(start, '401 Unauthorized', {'detail': 'Unauthorized'})
-    STATE['bearer'].append(auth)
+    else:
+        STATE['bearer'].append(auth)
     if path == '/api/sessions':
         return respond(start, '200 OK', {'sessions': SESSIONS})
     if path == '/api/auth/ws-ticket' and method == 'POST':
@@ -95,7 +102,7 @@ def app(environ, start):
 
 def gateway(environ, query):
     ws = environ['wsgi.websocket']
-    assert query.get('ticket') == ['TICKET'], query
+    assert query.get('ticket') == ['TICKET'] or query.get('token') == ['TOK'], query
     ws.send(json.dumps({'jsonrpc': '2.0', 'method': 'event', 'params': {'type': 'gateway.ready', 'payload': {}}}))
     while True:
         raw = ws.receive()
@@ -109,6 +116,12 @@ def gateway(environ, query):
             k = STATE['creates']
             result = {'session_id': f'rt-s-new-{k}', 'stored_session_id': f's-new-{k}'}
         elif method == 'session.resume':
+            # Hermes' canonical gateway rejects unknown keys (CanonicalResumeParams, extra="forbid").
+            extra = set(params) - {'session_id', 'omit_messages'}
+            if extra:
+                STATE['bad_params'].append(sorted(extra))
+                ws.send(json.dumps({'jsonrpc': '2.0', 'id': frame['id'], 'error': {'code': -32602, 'message': 'Invalid params'}}))
+                continue
             result = {'session_id': 'rt-' + params['session_id'], 'running': False}
         elif method == 'prompt.submit':
             STATE['submits'].append(params)
@@ -161,8 +174,9 @@ def main(pbw_path):
 
     with patch.object(requests.Session, 'send', send_with_test_ca):
         results = {'manifest_problems': problems}
-        results['bad_password'] = config({'type': 'connect', 'base': BASE, 'username': 'andreas', 'password': 'nope', 'auth_entropy': list(secrets.token_bytes(56))})
-        results['connect'] = config({'type': 'connect', 'base': BASE, 'username': 'andreas', 'password': 'pw', 'auth_entropy': list(secrets.token_bytes(56))})
+        results['password_off'] = config({'type': 'connect', 'base': BASE, 'username': 'andreas', 'password': 'pw', 'auth_entropy': list(secrets.token_bytes(56))})
+        results['bad_token'] = config({'type': 'connect', 'base': BASE, 'token': 'WRONG'})
+        results['connect'] = config({'type': 'connect', 'base': BASE, 'token': 'TOK'})
         results['configured'] = plugin.read('agent', 'configured', None, None)
         results['chats'] = plugin.read('agent', 'chats', None, None)
         results['status'] = plugin.read('hermes', 'status', None, None)
@@ -179,7 +193,7 @@ def main(pbw_path):
         results['unknown_chat'] = plugin.invoke('send_to_agent', {'message': 'x', 'chat_id': 'zzz'})
         results['read_latest'] = plugin.invoke('read_latest_reply', {'chat_id': 'Repo cleanup'})
         gevent.sleep(0.5)
-        results['hermes_saw'] = {'logins': STATE['logins'], 'submits': STATE['submits'],
+        results['hermes_saw'] = {'logins': STATE['logins'], 'bad_params': STATE['bad_params'], 'submits': STATE['submits'],
                                  'sockets_closed_by_plugin': STATE['socket_closed'], 'bearer_tokens': sorted(set(STATE['bearer']))}
         results['plugin_logs'] = logs[-15:]
     print(json.dumps(results, indent=2, default=str))
@@ -189,8 +203,9 @@ def main(pbw_path):
           ['rt-s-new-1', 'rt-s-new-1', 'rt-s-new-2', 'rt-s-groceries', 'rt-s-new-2',
            'rt-s-groceries', 'rt-s-desktop']
           and STATE['submits'][2]['text'] == 'Fresh capture' and results['send_new'].get('ok')
-          and 'Wrong username or password' in results['bad_password'].get('error', '')
-          and len(STATE['logins']) == 2 and all(row['native'] for row in STATE['logins'])
+          and 'session token' in results['password_off'].get('error', '')
+          and 'did not accept that token' in results['bad_token'].get('error', '')
+          and not STATE['logins'] and not STATE['bad_params']
           and results['send_named'].get('ok') and not results['unknown_chat'].get('ok') and not problems)
     sys.exit(0 if ok else 1)
 

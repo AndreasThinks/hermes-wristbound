@@ -603,7 +603,7 @@ function createService(env) {
     return gatewaySession(url, async function (call) {
       var runtime, stored;
       if (target) {
-        var resumed = await call('session.resume', { session_id: target.id, omit_messages: true, inline_images: false });
+        var resumed = await call('session.resume', { session_id: target.id, omit_messages: true });
         runtime = resumed.session_id;
         stored = target.id;
       } else {
@@ -745,6 +745,9 @@ function createService(env) {
     if (type === 'status') return status();
     if (type === 'connect') {
       var base = normaliseBase(message.base);
+      // Password sign-in needs a patched Hermes dashboard, which every Hermes update removes, so it is
+      // off for now; signInWithPassword stays for a dashboard that supports it upstream.
+      if (!message.token && !env.passwordSignIn) throw PluginError('INVALID_ARGS', 'Paste the dashboard session token (HERMES_DASHBOARD_SESSION_TOKEN on your Hermes)');
       if (!message.token && base.indexOf('https://') !== 0) throw PluginError('INVALID_ARGS', 'Password sign-in requires HTTPS');
       if (!message.token && (!Array.isArray(message.auth_entropy) || message.auth_entropy.length !== 56 || message.auth_entropy.some(function (v) { return !Number.isInteger(v) || v < 0 || v > 255; }))) {
         throw PluginError('INVALID_ARGS', 'Secure randomness is unavailable; reopen settings and try again');

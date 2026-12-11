@@ -99,7 +99,7 @@ class TurnRunner(
             val runtime = if (sessionId != null) {
                 val resumed = gateway.call(
                     "session.resume",
-                    params("session_id" to sessionId, "omit_messages" to true, "inline_images" to false),
+                    params("session_id" to sessionId, "omit_messages" to true),
                     RESUME_TIMEOUT_MS,
                 )
                 val runtime = resumed.string("session_id") ?: return TurnOutcome.Failed("Hermes did not open the session")
@@ -250,7 +250,7 @@ class TurnRunner(
                     advertise(gateway)
                     val resumed = gateway.call(
                         "session.resume",
-                        params("session_id" to sessionId, "omit_messages" to true, "inline_images" to false),
+                        params("session_id" to sessionId, "omit_messages" to true),
                         RESUME_TIMEOUT_MS,
                     )
                     val runtime = resumed.string("session_id")
