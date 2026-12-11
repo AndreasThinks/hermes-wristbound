@@ -48,7 +48,7 @@ tailscale serve --bg --https=10443 http://127.0.0.1:9119
 
 The corresponding phone URL is like `https://your-host.your-tailnet.ts.net:10443`. Replace the host with your own Tailscale name. These commands illustrate the transport, not a complete authentication configuration. Loopback binding alone does not make an unauthenticated dashboard safe to proxy remotely. Confirm authentication, Host/public-URL handling, and reachability from the phone before proceeding. Direct tailnet-only dashboard access is another option when configured with authentication and suitable firewall restrictions.
 
-Wristbound supports password providers, browser sign-in, and an advanced dashboard session-token mode. Browser/password sign-in is preferable for a remote authenticated dashboard. Never paste secrets into the server URL.
+The Android companion supports password providers, browser sign-in, and an advanced dashboard session-token mode. Browser/password sign-in is preferable for the companion on a remote authenticated dashboard. The Index plugin (section 7) uses the session token only. Never paste secrets into the server URL.
 
 ## 3. Sign in on the phone
 
@@ -108,11 +108,12 @@ It only affects actual hardware Quick Launch starts, not normal launches. **Play
 The Index plugin runs inside the Pebble phone app, on Android or iOS, and makes Hermes an agent destination for the Index ring and any plugin-aware app. It does not need the watch app or the companion.
 
 1. Install [Hermes for Index](https://apps.repebble.com/77caeb14dc3f4d3c8367ab82) in the Pebble phone app.
-2. Open **Apps → Plugins → Hermes → Settings**, enter the same dashboard address as in section 2, and sign in.
-3. Choose a **Destination**: the most recently active conversation, one Index conversation, a new session each time, or a named chat.
-4. Say "Tell Hermes …" to Index. The receipt says *Sent*; the answer arrives in Hermes, and on the watch if the companion is set up.
+2. On your Hermes host, set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value in the dashboard's service environment or `~/.hermes/.env`, then restart the dashboard. The plugin signs in with this token only; password sign-in is not available in the plugin.
+3. Open **Apps → Plugins → Hermes → Settings**, enter the same dashboard address as in section 2, and paste the session token.
+4. Choose a **Destination**: the most recently active conversation, one Index conversation, a new session each time, or a named chat.
+5. Say "Tell Hermes …" to Index. The receipt says *Sent*; the answer arrives in Hermes, and on the watch if the companion is set up.
 
-Password sign-in needs a dashboard that supports the native JSON sign-in flow; see the [plugin README](../pebble-plugin/README.md) for destinations, starting a fresh session by voice, and compatibility notes.
+The token does not expire and opens the whole dashboard, so keep it secret; change it and restart the dashboard to revoke it. See the [plugin README](../pebble-plugin/README.md) for destinations, starting a fresh session by voice, and [compatibility notes](../pebble-plugin/compatibility/README.md).
 
 ## 8. Voice replies (voice plugin)
 
@@ -139,6 +140,7 @@ Without the voice plugin, Index still sends your message, and the receipt says *
 | No incoming alert | Monitoring state, background switch when closed, permissions, text/audio policy, and a new reply after the initial baseline. |
 | Audio marker but no sound | Open the reply's action menu and explicitly choose an output. Audio markers alone do not start playback. |
 | Quick launch seems absent | It is in the companion app under Watch > Quick Launch opens on, not on the watch. |
+| Index plugin will not sign in | Set `HERMES_DASHBOARD_SESSION_TOKEN` on the dashboard, restart it, and paste the same value; the address must be HTTPS. Password sign-in is not offered by the plugin. |
 | Index says *No voice reply* | The voice plugin is not installed or not enabled on the Hermes host, or the dashboard was not restarted after installing it. |
 | APK will not update | Read the signing-certificate warning above; preserve data/sign-in before any uninstall. |
 
