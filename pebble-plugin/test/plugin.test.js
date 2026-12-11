@@ -79,12 +79,14 @@ function fixture({ routes = {}, gateway = {}, now = 1_800_000_000_000, timeouts 
     'prompt.submit': () => ({ status: 'streaming', user_row_id: '41' }),
     ...gateway,
   };
-  f.service = createService({
+  f.env = {
     secure: { getItem: async (k) => secure.get(k) ?? null, setItem: async (k, v) => { secure.set(k, v); }, removeItem: async (k) => { secure.delete(k); } },
     local: { getItem: (k) => local.has(k) ? local.get(k) : null, setItem: (k, v) => local.set(k, String(v)), removeItem: (k) => local.delete(k) },
     fetch, WebSocket: socketClass(gatewayHandlers, socketLog), crypto: crypto.webcrypto, now: () => clock.now,
     timeouts: timeouts || { ready: 30, call: 30, submit: 30 },
-  });
+    passwordSignIn: true,
+  };
+  f.service = createService(f.env);
   f.signIn = () => f.service.config({ type: 'connect', base: 'hermes.tail1234.ts.net:10443', username: 'andreas', password: 'pw', auth_entropy: Array.from({ length: 56 }, (_, i) => i) });
   return f;
 }
@@ -122,6 +124,29 @@ test('password sign-in runs the native PKCE flow and keeps tokens only in secure
   assert.ok(!JSON.stringify([...f.local.values()]).includes('AT1'));
   assert.equal(JSON.parse(f.secure.get('hermes.credentials.v1')).refresh_token, 'RT1');
   assert.ok(!JSON.stringify(status).includes('AT1'));
+});
+
+test('the Pebble host only takes a session token for now', async () => {
+  const f = fixture({});
+  const service = createService({ ...f.env, passwordSignIn: undefined });
+  await assert.rejects(service.config({ type: 'connect', base: BASE, username: 'u', password: 'p', auth_entropy: Array.from({ length: 56 }, (_, i) => i) }), /session token/);
+  const status = await service.config({ type: 'connect', base: BASE, token: 'TOK' });
+  assert.equal(status.signedIn, true);
+});
+
+test('session.resume sends only params the canonical gateway accepts', async () => {
+  const f = fixture({});
+  await f.signIn();
+  await f.service.action({ action: 'send_to_agent', args: { message: 'hi', chat_id: 's-repo2' } });
+  const resume = f.socketLog.find((x) => x.method === 'session.resume');
+  assert.ok(resume, 'resumed');
+  assert.deepEqual(Object.keys(resume.params).sort(), ['omit_messages', 'session_id']);
+});
+
+test('stock Hermes without the password patch points to the patch or session token', async () => {
+  const f = fixture({ routes: { 'GET /auth/native/authorize': () => new Response('<html>login</html>', { status: 200, headers: { 'content-type': 'text/html' } }) } });
+  await assert.rejects(f.signIn(), /Reapply the patch, or sign in with the dashboard session token/);
+  assert.equal(f.secure.size, 0);
 });
 
 test('unsafe password login without native authorize contract fails closed', async () => {

@@ -43,21 +43,20 @@
 
 <section id="signin">
   <h2>Sign in</h2>
-  <p>Use your dashboard HTTPS address, not the Hermes API port. Password sign-in requires a dashboard with Pebble-compatible native sign-in.</p>
+  <p>Use your dashboard HTTPS address, not the Hermes API port. Sign in with the dashboard session token: the value of <code>HERMES_DASHBOARD_SESSION_TOKEN</code> on your Hermes.</p>
   <label for="base">Dashboard address</label>
   <input id="base" type="url" placeholder="https://hermes.your-tailnet.ts.net:10443" autocapitalize="off" autocorrect="off">
   <label for="method">Sign in with</label>
   <select id="method">
-    <option value="password">Username and password</option>
     <option value="token">Dashboard session token</option>
   </select>
-  <div id="password-fields">
+  <div id="password-fields" class="hidden">
     <label for="username">Username</label>
     <input id="username" autocomplete="username" autocapitalize="off">
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password">
   </div>
-  <div id="token-fields" class="hidden">
+  <div id="token-fields">
     <label for="token">Session token</label>
     <input id="token" type="password" autocapitalize="off">
   </div>
