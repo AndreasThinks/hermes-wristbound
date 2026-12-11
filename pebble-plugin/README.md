@@ -18,7 +18,7 @@ dashboard as the companion ([docs/HERMES_API.md](../docs/HERMES_API.md)).
 2. Open **Apps → Plugins → Hermes → Settings**. Enter your Hermes **dashboard** address, not the general API port. For password sign-in use an authenticated HTTPS endpoint reachable from your phone, such as a private Tailscale HTTPS endpoint.
 3. Sign in and choose a **Destination**. Index can then send a request with “Tell Hermes …”. Open Hermes to see the reply. The send receipt confirms acceptance, not completion.
 
-**Password sign-in requires a compatible Hermes dashboard.** It must support `response_mode=json` on `/auth/native/authorize` and `native_only: true` on `/auth/password-login`. If your dashboard lacks that support, stock password sign-in will not work in the plugin. For self-hosters, see the [dashboard compatibility notes and patch](compatibility/README.md). The dashboard session-token option is only for installations configured for that mode; it is not a substitute for dashboard credentials. Do not expose a loopback-only dashboard to the internet.
+**Password sign-in requires a compatible Hermes dashboard.** It must support `response_mode=json` on `/auth/native/authorize` and `native_only: true` on `/auth/password-login`. If your dashboard lacks that support, stock password sign-in will not work in the plugin. For self-hosters, see the [dashboard compatibility notes and patch](compatibility/README.md). Stock Hermes without the patch can use the dashboard session-token option instead, once the dashboard has a deployment session token (see the compatibility notes). Do not expose a loopback-only dashboard to the internet.
 
 ## Choose where Index sends
 

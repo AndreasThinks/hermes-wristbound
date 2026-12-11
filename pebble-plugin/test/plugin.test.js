@@ -124,6 +124,12 @@ test('password sign-in runs the native PKCE flow and keeps tokens only in secure
   assert.ok(!JSON.stringify(status).includes('AT1'));
 });
 
+test('stock Hermes without the password patch points to the patch or session token', async () => {
+  const f = fixture({ routes: { 'GET /auth/native/authorize': () => new Response('<html>login</html>', { status: 200, headers: { 'content-type': 'text/html' } }) } });
+  await assert.rejects(f.signIn(), /Reapply the patch, or sign in with the dashboard session token/);
+  assert.equal(f.secure.size, 0);
+});
+
 test('unsafe password login without native authorize contract fails closed', async () => {
   const f = fixture({ routes: { 'GET /auth/native/authorize': () => json({ native_password: true }, 200), 'POST /auth/password-login': () => json({ next: '/' }, 200, { 'set-cookie': 'hermes_session_at=BAD' }) } });
   await assert.rejects(f.signIn(), /native sign-in code/);

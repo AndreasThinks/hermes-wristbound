@@ -11,3 +11,9 @@ Updating or reinstalling Hermes replaces `hermes_cli/dashboard_auth/routes.py`, 
 ```bash
 curl -s "https://<your-dashboard>/auth/native/authorize?code_challenge=x&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%2Fwristbound&provider=<provider>&response_mode=json"
 ```
+
+## Stock Hermes without the patch
+
+The plugin cannot do password sign-in on stock Hermes. The Pebble app's `fetch` always follows redirects, even with `redirect: 'manual'`, so the plugin never sees the cookie that ties the password to the native sign-in.
+
+Stock Hermes does support a deployment session token alongside password sign-in. Set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value, or to `file:<path>` naming a file that holds it, in the dashboard's service environment or `~/.hermes/.env`. Then restart the dashboard. In the plugin's settings, choose **Dashboard session token** and paste the value. Updates leave this setting in place. The token does not expire and opens the whole dashboard, so keep it secret. To revoke it, change the value and restart the dashboard. Leave `dashboard.session_token_auth.enabled` unset or `true`.

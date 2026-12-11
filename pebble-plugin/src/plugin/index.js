@@ -285,7 +285,7 @@ function createService(env) {
     var authorization;
     try { authorization = await readJson(authorize, 'native password authorization'); } catch (e) {}
     if (!authorization || authorization.native_password !== true) {
-      throw PluginError('UNKNOWN', 'This dashboard does not support Pebble password sign-in. See the Hermes plugin setup guide.');
+      throw PluginError('UNKNOWN', 'This Hermes has no Pebble password sign-in (a Hermes update removes the patch). Reapply the patch, or sign in with the dashboard session token.');
     }
     var cookie = cookieHeader(authorize);
     var headers = { 'Content-Type': 'application/json' };
