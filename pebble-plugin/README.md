@@ -15,10 +15,11 @@ dashboard as the companion ([docs/HERMES_API.md](../docs/HERMES_API.md)).
 ## Set up
 
 1. Install [Hermes for Index (Experimental)](https://apps.repebble.com/77caeb14dc3f4d3c8367ab82) in the Pebble phone app. You do not need the Wristbound watchapp or companion APK.
-2. Open **Apps → Plugins → Hermes → Settings**. Enter your Hermes **dashboard** address, not the general API port. For password sign-in use an authenticated HTTPS endpoint reachable from your phone, such as a private Tailscale HTTPS endpoint.
-3. Sign in and choose a **Destination**. Index can then send a request with “Tell Hermes …”. Open Hermes to see the reply. The send receipt confirms acceptance, not completion.
+2. On your Hermes host, give the dashboard a deployment session token: set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value (or `file:<path>`) in the dashboard's service environment or `~/.hermes/.env`, then restart the dashboard. This works on stock Hermes, alongside password or browser sign-in, and survives Hermes updates.
+3. Open **Apps → Plugins → Hermes → Settings**. Enter your Hermes **dashboard** address over HTTPS, not the general API port, such as a private Tailscale HTTPS endpoint reachable from your phone. Paste the session token.
+4. Sign in and choose a **Destination**. Index can then send a request with “Tell Hermes …”. Open Hermes to see the reply. The send receipt confirms acceptance, not completion.
 
-**Password sign-in requires a compatible Hermes dashboard.** It must support `response_mode=json` on `/auth/native/authorize` and `native_only: true` on `/auth/password-login`. If your dashboard lacks that support, stock password sign-in will not work in the plugin. For self-hosters, see the [dashboard compatibility notes and patch](compatibility/README.md). Stock Hermes without the patch can use the dashboard session-token option instead, once the dashboard has a deployment session token (see the compatibility notes). Do not expose a loopback-only dashboard to the internet.
+**The plugin signs in with the dashboard session token only.** The Pebble app's `fetch` always follows redirects, so the plugin cannot complete password sign-in on stock Hermes, and the old server patch that made it possible was lost on every Hermes update, so it has been removed. The token does not expire and opens the whole dashboard: keep it secret, and change the value and restart the dashboard to revoke it. Leave `dashboard.session_token_auth.enabled` unset or `true`. Background is in the [dashboard compatibility notes](compatibility/README.md). Do not expose a loopback-only dashboard to the internet.
 
 ## Choose where Index sends
 
@@ -41,7 +42,7 @@ If Ringbearer or another webhook handles the same gesture, use only one delivery
 
 `send_to_agent` accepts a message and optional `chat_id`: a visible session ID, title, unique title fragment, or `new`. `read_latest_reply` reads a reply as text. The plugin exposes `agent/chats`, `agent/configured` and `hermes/status` sources.
 
-Password sign-in uses HTTPS, secure randomness from the settings view, and a one-time PKCE code. The plugin stores tokens in Pebble secure storage. It does not recover browser cookies as bearer credentials. Approvals still need a compatible Hermes client.
+Sign-in requires HTTPS. The plugin keeps the session token in Pebble secure storage and sends it as `X-Hermes-Session-Token`; the gateway socket uses a single-use ticket from `/api/auth/ws-ticket`. On the current canonical Hermes gateway, new sessions use the `gui` source and each `prompt.submit` carries a unique `submission_id`. It does not recover browser cookies as bearer credentials. Approvals still need a compatible Hermes client.
 
 ## Build and test
 
@@ -67,4 +68,4 @@ To try it on a phone, sideload `build/pebble-plugin.pbw` in a plugin-capable Peb
   plugin declines them (code 4404) so the desktop or terminal can answer. With no other client
   attached, Hermes gives up and the step is not approved.
 - **No audio here.** Plugins cannot play audio on the phone; voice replies play through Wristbound.
-- **Device coverage.** Password sign-in, direct delivery, fresh sessions and continuation were tested on an Android Pixel and Index with a compatible Hermes server. Speech transcription was imperfect. Latest mode was verified in the fixture, not on physical hardware. iOS is unverified.
+- **Device coverage.** Sign-in (with the earlier password flow), direct delivery, fresh sessions and continuation were tested on an Android Pixel and Index with a compatible Hermes server. Speech transcription was imperfect. Latest mode was verified in the fixture, not on physical hardware. iOS is unverified.

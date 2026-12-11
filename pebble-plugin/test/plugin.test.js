@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { createService, normaliseBase, sha256, base64Url, cookieHeader } = require(path.join(__dirname, '../src/plugin/index.js'));
+const { createService, normaliseBase } = require(path.join(__dirname, '../src/plugin/index.js'));
 
 const BASE = 'https://hermes.tail1234.ts.net:10443';
 const json = (value, status = 200, headers = {}) => ({
@@ -53,19 +53,6 @@ function fixture({ routes = {}, gateway = {}, now = 1_800_000_000_000, timeouts 
   const clock = { now };
   const allRoutes = {
     'GET /api/status': () => json({ auth_required: true }),
-    'GET /api/auth/providers': () => json({ providers: [{ name: 'basic', display_name: 'Password', supports_password: true }] }),
-    'GET /auth/native/authorize': (init, url) => { assert.equal(url.searchParams.get('response_mode'), 'json'); return json({ native_password: true }, 200, { 'set-cookie': 'hermes_pkce=abc123; Path=/; HttpOnly; SameSite=Lax' }); },
-    'POST /auth/password-login': (init, url, f) => {
-      assert.equal(init.headers.Cookie, 'hermes_pkce=abc123');
-      assert.equal(JSON.parse(init.body).native_only, true);
-      const state = f.lastAuthorize.searchParams.get('state');
-      return json({ ok: true, next: 'http://127.0.0.1/wristbound?code=CODE1&state=' + state });
-    },
-    'POST /auth/native/token': (init) => {
-      const body = JSON.parse(init.body);
-      assert.equal(body.code, 'CODE1');
-      return json({ access_token: 'AT1', refresh_token: 'RT1', expires_at: now / 1000 + 3600, provider: 'basic' });
-    },
     'POST /auth/native/refresh': () => json({ access_token: 'AT2', refresh_token: 'RT2', expires_at: now / 1000 + 7200 }),
     'GET /api/sessions': () => json({ sessions: [
       { id: 's-groceries', title: 'Groceries', source: 'telegram', is_active: true, last_active: now / 1000 - 30, preview: 'Milk MEDIA:/x.ogg' },
@@ -82,7 +69,6 @@ function fixture({ routes = {}, gateway = {}, now = 1_800_000_000_000, timeouts 
     const parsed = new URL(url);
     const key = (init.method || 'GET') + ' ' + parsed.pathname;
     calls.push({ key, url, init });
-    if (parsed.pathname === '/auth/native/authorize') f.lastAuthorize = parsed;
     const handler = allRoutes[key];
     assert.ok(handler, 'unexpected ' + key);
     return handler(init, parsed, f);
@@ -103,19 +89,18 @@ function fixture({ routes = {}, gateway = {}, now = 1_800_000_000_000, timeouts 
     local: { getItem: (k) => local.has(k) ? local.get(k) : null, setItem: (k, v) => local.set(k, String(v)), removeItem: (k) => local.delete(k) },
     fetch, WebSocket: socketClass(gatewayHandlers, socketLog), crypto: crypto.webcrypto, now: () => clock.now,
     timeouts: timeouts || { ready: 30, call: 30, submit: 30 },
-    passwordSignIn: true,
   };
   f.service = createService(f.env);
-  f.signIn = () => f.service.config({ type: 'connect', base: 'hermes.tail1234.ts.net:10443', username: 'andreas', password: 'pw', auth_entropy: Array.from({ length: 56 }, (_, i) => i) });
+  // Most tests run as a user who signed in with a password in an earlier plugin version: those
+  // bearer tokens must keep working and refreshing now that new sign-ins take the session token.
+  f.signIn = async () => {
+    local.set('hermes.settings.v1', JSON.stringify({ base: BASE, destination: 'new', routingEpoch: 'epoch-1' }));
+    secure.set('hermes.credentials.v1', JSON.stringify({ base: BASE, kind: 'native', provider: 'basic', username: 'andreas',
+      access_token: 'AT1', refresh_token: 'RT1', expires_at: now / 1000 + 3600 }));
+    return f.service.config({ type: 'status' });
+  };
   return f;
 }
-
-test('sha256 and base64url match node for PKCE', () => {
-  const verifier = base64Url(crypto.randomBytes(32));
-  const expected = crypto.createHash('sha256').update(verifier).digest('base64url');
-  assert.equal(base64Url(sha256(verifier)), expected);
-  assert.equal(base64Url(sha256('')), crypto.createHash('sha256').update('').digest('base64url'));
-});
 
 test('addresses: https by default, http only inside a tailnet', () => {
   assert.equal(normaliseBase('hermes.tail1234.ts.net:10443/'), BASE);
@@ -124,33 +109,25 @@ test('addresses: https by default, http only inside a tailnet', () => {
   assert.throws(() => normaliseBase('https://user@evil.example'), /not a dashboard/);
 });
 
-test('cookie header keeps name=value pairs from joined Set-Cookie', () => {
-  const r = json({}, 302, { 'set-cookie': 'a=1; Path=/; Expires=Thu, 01 Jan 2027 00:00:00 GMT, b=2; HttpOnly' });
-  assert.equal(cookieHeader(r), 'a=1; b=2');
+test('sign-in takes only the dashboard session token and keeps it in secure storage', async () => {
+  const f = fixture({});
+  await assert.rejects(f.service.config({ type: 'connect', base: BASE, username: 'u', password: 'p' }), /session token/);
+  assert.equal(f.calls.length, 0);
+  const status = await f.service.config({ type: 'connect', base: BASE, token: 'TOK' });
+  assert.equal(status.signedIn, true);
+  assert.equal(status.kind, 'token');
+  assert.equal(JSON.parse(f.secure.get('hermes.credentials.v1')).token, 'TOK');
+  assert.ok(!JSON.stringify([...f.local.values()]).includes('TOK'));
+  assert.ok(!JSON.stringify(status).includes('TOK'));
 });
 
-test('password sign-in runs the native PKCE flow and keeps tokens only in secure storage', async () => {
-  const f = fixture();
+test('a password sign-in saved by an earlier version keeps working', async () => {
+  const f = fixture({});
   const status = await f.signIn();
   assert.equal(status.signedIn, true);
   assert.equal(status.kind, 'native');
-  const authorize = f.calls.find((c) => c.key === 'GET /auth/native/authorize');
-  assert.equal(authorize.init.redirect, undefined);
-  assert.equal(new URL(authorize.url).searchParams.get('response_mode'), 'json');
-  const challenge = new URL(authorize.url).searchParams.get('code_challenge');
-  const verifier = JSON.parse(f.calls.find((c) => c.key === 'POST /auth/native/token').init.body).code_verifier;
-  assert.equal(crypto.createHash('sha256').update(verifier).digest('base64url'), challenge);
-  assert.ok(!JSON.stringify([...f.local.values()]).includes('AT1'));
-  assert.equal(JSON.parse(f.secure.get('hermes.credentials.v1')).refresh_token, 'RT1');
-  assert.ok(!JSON.stringify(status).includes('AT1'));
-});
-
-test('the Pebble host only takes a session token for now', async () => {
-  const f = fixture({});
-  const service = createService({ ...f.env, passwordSignIn: undefined });
-  await assert.rejects(service.config({ type: 'connect', base: BASE, username: 'u', password: 'p', auth_entropy: Array.from({ length: 56 }, (_, i) => i) }), /session token/);
-  const status = await service.config({ type: 'connect', base: BASE, token: 'TOK' });
-  assert.equal(status.signedIn, true);
+  await f.service.action({ action: 'send_to_agent', args: { message: 'hi' } });
+  assert.equal(f.calls.find((c) => c.key === 'POST /api/auth/ws-ticket').init.headers.Authorization, 'Bearer AT1');
 });
 
 test('session.resume sends only params the canonical gateway accepts', async () => {
@@ -162,35 +139,8 @@ test('session.resume sends only params the canonical gateway accepts', async () 
   assert.deepEqual(Object.keys(resume.params).sort(), ['omit_messages', 'session_id']);
 });
 
-test('stock Hermes without the password patch points to the patch or session token', async () => {
-  const f = fixture({ routes: { 'GET /auth/native/authorize': () => new Response('<html>login</html>', { status: 200, headers: { 'content-type': 'text/html' } }) } });
-  await assert.rejects(f.signIn(), /Reapply the patch, or sign in with the dashboard session token/);
-  assert.equal(f.secure.size, 0);
-});
-
-test('unsafe password login without native authorize contract fails closed', async () => {
-  const f = fixture({ routes: { 'GET /auth/native/authorize': () => json({ native_password: true }, 200), 'POST /auth/password-login': () => json({ next: '/' }, 200, { 'set-cookie': 'hermes_session_at=BAD' }) } });
-  await assert.rejects(f.signIn(), /native sign-in code/);
-  assert.equal(f.secure.size, 0);
-});
-
-
-test('password sign-in rejects missing trusted entropy and HTTP', async () => {
-  const f = fixture();
-  await assert.rejects(f.service.config({ type: 'connect', base: BASE, username: 'u', password: 'p' }), /Secure randomness/);
-  await assert.rejects(f.service.config({ type: 'connect', base: 'http://hermes.tail1234.ts.net:10443', username: 'u', password: 'p', auth_entropy: Array.from({ length: 56 }, (_, i) => i) }), /requires HTTPS/);
-  assert.equal(f.calls.filter((c) => c.key === 'GET /auth/native/authorize').length, 0);
-});
-
-test('a login answer with neither a code nor a session says what to do', async () => {
-  const f = fixture({ routes: { 'POST /auth/password-login': () => json({ ok: true, next: '/' }) } });
-  await assert.rejects(f.signIn(), /session token/);
-  assert.equal(f.secure.size, 0);
-});
-
 test('session-token dashboards sign in with the token', async () => {
   const f = fixture({ routes: { 'GET /api/status': () => json({ auth_required: false }) } });
-  await assert.rejects(f.signIn(), /session token/);
   const status = await f.service.config({ type: 'connect', base: BASE, token: 'TOK' });
   assert.equal(status.kind, 'token');
   assert.equal(f.calls.at(-1).init.headers['X-Hermes-Session-Token'], 'TOK');

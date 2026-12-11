@@ -12,7 +12,6 @@ var CREDENTIALS = 'hermes.credentials.v1'; // Pebble.secureStorage: dashboard to
 var SETTINGS = 'hermes.settings.v1';       // localStorage: address, default destination
 var SESSIONS = 'hermes.sessions.v1';       // localStorage: last session list, for name lookups
 var REFRESH_LEASE = 'hermes.refresh.v1';   // localStorage: who is rotating the refresh token
-var HEADLESS_REDIRECT = 'http://127.0.0.1/wristbound'; // never visited; the code comes back in JSON
 var SESSION_LIST_TTL_MS = 2 * 60 * 1000;
 var REFRESH_MARGIN_S = 120;
 var LEASE_MS = 15000;
@@ -72,103 +71,6 @@ function normaliseBase(raw) {
 }
 
 function hostOf(base) { return base.replace(/^https?:\/\//, '').replace(/[\/:].*$/, ''); }
-
-function base64Url(bytes) {
-  var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  var out = '';
-  for (var i = 0; i < bytes.length; i += 3) {
-    var n = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0);
-    out += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63];
-    if (i + 1 < bytes.length) out += alphabet[(n >> 6) & 63];
-    if (i + 2 < bytes.length) out += alphabet[n & 63];
-  }
-  return out;
-}
-
-// SHA-256, for the PKCE challenge on hosts without crypto.subtle.
-function sha256(ascii) {
-  var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
-  var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  var bytes = [];
-  for (var c = 0; c < ascii.length; c++) bytes.push(ascii.charCodeAt(c) & 0xff);
-  var bitLength = bytes.length * 8;
-  bytes.push(0x80);
-  while (bytes.length % 64 !== 56) bytes.push(0);
-  for (var s = 56; s >= 0; s -= 8) bytes.push(s >= 32 ? 0 : (bitLength >>> s) & 0xff);
-  var w = new Array(64);
-  for (var off = 0; off < bytes.length; off += 64) {
-    for (var t = 0; t < 16; t++) {
-      w[t] = (bytes[off + 4 * t] << 24) | (bytes[off + 4 * t + 1] << 16) | (bytes[off + 4 * t + 2] << 8) | bytes[off + 4 * t + 3];
-    }
-    for (t = 16; t < 64; t++) {
-      var a0 = w[t - 15], a1 = w[t - 2];
-      var s0 = ((a0 >>> 7) | (a0 << 25)) ^ ((a0 >>> 18) | (a0 << 14)) ^ (a0 >>> 3);
-      var s1 = ((a1 >>> 17) | (a1 << 15)) ^ ((a1 >>> 19) | (a1 << 13)) ^ (a1 >>> 10);
-      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
-    }
-    var a = H[0], b = H[1], cc = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
-    for (t = 0; t < 64; t++) {
-      var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-      var ch = (e & f) ^ (~e & g);
-      var t1 = (h + S1 + ch + K[t] + w[t]) | 0;
-      var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-      var maj = (a & b) ^ (a & cc) ^ (b & cc);
-      var t2 = (S0 + maj) | 0;
-      h = g; g = f; f = e; e = (d + t1) | 0; d = cc; cc = b; b = a; a = (t1 + t2) | 0;
-    }
-    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + cc) | 0; H[3] = (H[3] + d) | 0;
-    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
-  }
-  var out = [];
-  for (var i = 0; i < 8; i++) out.push((H[i] >>> 24) & 0xff, (H[i] >>> 16) & 0xff, (H[i] >>> 8) & 0xff, H[i] & 0xff);
-  return out;
-}
-
-// Set-Cookie lines -> [{ name, value, maxAge }]. Hosts differ in how they expose them: Node and
-// browsers have getSetCookie(), the Pebble app's fetch repeats the header (forEach) and joins them
-// with ", " in get(), which also splits "Expires=Thu, 01 Jan" dates, hence the lookahead.
-function setCookies(response) {
-  var lines = [];
-  var headers = response && response.headers;
-  if (!headers) return [];
-  if (typeof headers.getSetCookie === 'function') lines = headers.getSetCookie();
-  if (!lines.length && typeof headers.forEach === 'function') {
-    headers.forEach(function (value, name) { if (String(name).toLowerCase() === 'set-cookie') lines.push(value); });
-  }
-  if (lines.length === 1 || (!lines.length && typeof headers.get === 'function' && headers.get('set-cookie'))) {
-    lines = (lines[0] || headers.get('set-cookie')).split(/,(?=\s*[A-Za-z0-9_\-.]+=)/);
-  }
-  return lines.map(function (line) {
-    var parts = String(line).split(';');
-    var pair = parts[0].trim();
-    var i = pair.indexOf('=');
-    if (i <= 0) return null;
-    var maxAge = null;
-    parts.slice(1).forEach(function (attr) {
-      var m = /^\s*max-age\s*=\s*(\d+)/i.exec(attr);
-      if (m) maxAge = Number(m[1]);
-    });
-    return { name: pair.slice(0, i), value: pair.slice(i + 1), maxAge: maxAge };
-  }).filter(Boolean);
-}
-
-// "a=1; Path=/; HttpOnly, b=2; Expires=Thu, 01 Jan 2027 00:00:00 GMT" -> "a=1; b=2"
-function cookieHeader(response) {
-  return setCookies(response).map(function (c) { return c.name + '=' + c.value; }).join('; ');
-}
-
-// The dashboard's session cookie, with or without a __Host-/__Secure- prefix or gateway suffix.
-function sessionCookie(cookies, bare) {
-  var pattern = new RegExp('^(?:__Host-|__Secure-)?' + bare + '(?:_[A-Za-z0-9-]+)?$');
-  return cookies.filter(function (c) { return pattern.test(c.name) && c.value; })[0] || null;
-}
 
 function cleanText(text) {
   return String(text || '')
@@ -250,76 +152,6 @@ function createService(env) {
     if (response.status === 401 || response.status === 403) throw PluginError('AUTH_REQUIRED', 'Hermes did not accept that token');
     if (response.status !== 200) throw PluginError('UNKNOWN', 'Hermes answered ' + response.status);
     return { base: base, kind: 'token', token: token };
-  }
-
-  async function pickPasswordProvider(base, wanted) {
-    var response = await request(base, '/api/auth/providers', {});
-    if (response.status !== 200) throw PluginError('UNKNOWN', 'Hermes did not list its sign-in providers');
-    var providers = ((await readJson(response, 'provider list')).providers || []);
-    var usable = providers.filter(function (p) { return p && p.supports_password; });
-    var chosen = wanted ? usable.filter(function (p) { return p.name === wanted; })[0] : usable[0];
-    if (!chosen) {
-      throw PluginError('AUTH_REQUIRED', usable.length || !providers.length
-        ? 'Hermes has no password sign-in by that name'
-        : 'This dashboard signs in through a browser; use the session token instead');
-    }
-    return chosen.name;
-  }
-
-  // The companion's headless native flow (DashboardAuth.signInWithPassword): authorize with PKCE,
-  // post the password with the cookie authorize set, then redeem the code from `next`.
-  async function signInWithPassword(base, username, password, wantedProvider, entropy) {
-    if (!username || !password) throw PluginError('INVALID_ARGS', 'Enter your Hermes username and password');
-    if (base.indexOf('https://') !== 0) throw PluginError('INVALID_ARGS', 'Password sign-in requires HTTPS');
-    if (!Array.isArray(entropy) || entropy.length !== 56 || entropy.some(function (v) { return !Number.isInteger(v) || v < 0 || v > 255; })) {
-      throw PluginError('INVALID_ARGS', 'Secure randomness is unavailable; reopen settings and try again');
-    }
-    var verifier = base64Url(entropy.slice(0, 32));
-    var state = base64Url(entropy.slice(32));
-    var provider = await pickPasswordProvider(base, wantedProvider);
-    var challenge = base64Url(sha256(verifier));
-    var query = '?code_challenge=' + challenge + '&code_challenge_method=S256' +
-      '&redirect_uri=' + encodeURIComponent(HEADLESS_REDIRECT) + '&state=' + state +
-      '&provider=' + encodeURIComponent(provider) + '&response_mode=json';
-    var authorize = await request(base, '/auth/native/authorize' + query, {});
-    if (authorize.status !== 200) throw PluginError('UNKNOWN', 'Hermes refused to start sign-in (' + authorize.status + ')');
-    var authorization;
-    try { authorization = await readJson(authorize, 'native password authorization'); } catch (e) {}
-    if (!authorization || authorization.native_password !== true) {
-      throw PluginError('UNKNOWN', 'This Hermes has no Pebble password sign-in (a Hermes update removes the patch). Reapply the patch, or sign in with the dashboard session token.');
-    }
-    var cookie = cookieHeader(authorize);
-    var headers = { 'Content-Type': 'application/json' };
-    if (cookie) headers.Cookie = cookie;
-    var login = await request(base, '/auth/password-login', {
-      method: 'POST', headers: headers,
-      body: JSON.stringify({ provider: provider, username: String(username), password: String(password), next: '', native_only: true }),
-    });
-    if (login.status === 401) throw PluginError('AUTH_REQUIRED', 'Wrong username or password');
-    if (login.status === 429) throw PluginError('RATE_LIMITED', 'Too many attempts; wait a minute');
-    if (login.status !== 200) throw PluginError('UNKNOWN', 'Sign-in failed (' + login.status + ')');
-    var next = String((await readJson(login, 'sign-in answer')).next || '');
-    if (next.indexOf(HEADLESS_REDIRECT) !== 0) {
-      throw PluginError('UNKNOWN', 'Hermes did not return a native sign-in code; sign in with the session token instead');
-    }
-    var params = {};
-    next.replace(/^[^?]*\?/, '').split('&').forEach(function (pair) {
-      var i = pair.indexOf('=');
-      if (i > 0) params[decodeURIComponent(pair.slice(0, i))] = decodeURIComponent(pair.slice(i + 1));
-    });
-    if (!params.code) throw PluginError('UNKNOWN', 'Sign-in was cancelled');
-    if (params.state !== state) throw PluginError('UNKNOWN', 'Sign-in response did not match; try again');
-    var token = await request(base, '/auth/native/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: params.code, code_verifier: verifier }),
-    });
-    if (token.status !== 200) throw PluginError('AUTH_REQUIRED', 'Sign-in expired; try again');
-    var tokens = await readJson(token, 'token answer');
-    if (!tokens.access_token) throw PluginError('UNKNOWN', 'Hermes returned no access token');
-    return {
-      base: base, kind: 'native', provider: tokens.provider || provider, username: String(username),
-      access_token: tokens.access_token, refresh_token: tokens.refresh_token || '', expires_at: tokens.expires_at || 0,
-    };
   }
 
   // Hermes revokes a session whose refresh token is replayed, and two plugin runs can overlap, so a
@@ -756,21 +588,13 @@ function createService(env) {
     if (type === 'status') return status();
     if (type === 'connect') {
       var base = normaliseBase(message.base);
-      // Password sign-in needs a patched Hermes dashboard, which every Hermes update removes, so it is
-      // off for now; signInWithPassword stays for a dashboard that supports it upstream.
-      if (!message.token && !env.passwordSignIn) throw PluginError('INVALID_ARGS', 'Paste the dashboard session token (HERMES_DASHBOARD_SESSION_TOKEN on your Hermes)');
-      if (!message.token && base.indexOf('https://') !== 0) throw PluginError('INVALID_ARGS', 'Password sign-in requires HTTPS');
-      if (!message.token && (!Array.isArray(message.auth_entropy) || message.auth_entropy.length !== 56 || message.auth_entropy.some(function (v) { return !Number.isInteger(v) || v < 0 || v > 255; }))) {
-        throw PluginError('INVALID_ARGS', 'Secure randomness is unavailable; reopen settings and try again');
-      }
+      // The Pebble app's fetch always follows redirects, so the native password flow cannot run on stock
+      // Hermes; sign-in takes the dashboard session token. Tokens saved by an earlier password sign-in
+      // still work and refresh as before.
+      if (!message.token) throw PluginError('INVALID_ARGS', 'Paste the dashboard session token (HERMES_DASHBOARD_SESSION_TOKEN on your Hermes)');
       var probe = await request(base, '/api/status', {});
       if (probe.status !== 200) throw PluginError('UNKNOWN', 'That address did not answer like a Hermes dashboard');
-      var info = await readJson(probe, 'status');
-      var next = message.token
-        ? await signInWithToken(base, message.token)
-        : info.auth_required === false
-          ? (function () { throw PluginError('INVALID_ARGS', 'This dashboard has no sign-in page; paste its session token'); })()
-          : await signInWithPassword(base, message.username, message.password, message.provider, message.auth_entropy);
+      var next = await signInWithToken(base, message.token);
       await saveCredentials(next);
       var s = settings();
       if (s.base !== base) s = { base: base, destination: 'new', ongoingSessionId: null };
@@ -849,5 +673,5 @@ if (typeof Pebble !== 'undefined' && Pebble.registerActionHandler) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { createService: createService, freshPattern: freshPattern, normaliseBase: normaliseBase, sha256: sha256, base64Url: base64Url, cookieHeader: cookieHeader, setCookies: setCookies };
+  module.exports = { createService: createService, freshPattern: freshPattern, normaliseBase: normaliseBase };
 }

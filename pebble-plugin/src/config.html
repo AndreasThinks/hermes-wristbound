@@ -46,20 +46,8 @@
   <p>Use your dashboard HTTPS address, not the Hermes API port. Sign in with the dashboard session token: the value of <code>HERMES_DASHBOARD_SESSION_TOKEN</code> on your Hermes.</p>
   <label for="base">Dashboard address</label>
   <input id="base" type="url" placeholder="https://hermes.your-tailnet.ts.net:10443" autocapitalize="off" autocorrect="off">
-  <label for="method">Sign in with</label>
-  <select id="method">
-    <option value="token">Dashboard session token</option>
-  </select>
-  <div id="password-fields" class="hidden">
-    <label for="username">Username</label>
-    <input id="username" autocomplete="username" autocapitalize="off">
-    <label for="password">Password</label>
-    <input id="password" type="password" autocomplete="current-password">
-  </div>
-  <div id="token-fields">
-    <label for="token">Session token</label>
-    <input id="token" type="password" autocapitalize="off">
-  </div>
+  <label for="token">Session token</label>
+  <input id="token" type="password" autocapitalize="off">
   <button id="connect">Sign in</button>
 </section>
 
@@ -143,23 +131,10 @@
       .catch(function (e) { say('Could not load recent chats. ' + e.message, true); })
       .finally(function () { select.disabled = false; });
   }
-  $('method').addEventListener('change', function () {
-    var token = $('method').value === 'token';
-    $('token-fields').classList.toggle('hidden', !token);
-    $('password-fields').classList.toggle('hidden', token);
-  });
   $('connect').addEventListener('click', function () {
     say('Signing in…');
-    var message = { type: 'connect', base: $('base').value };
-    if ($('method').value === 'token') message.token = $('token').value;
-    else {
-      message.username = $('username').value; message.password = $('password').value;
-      try {
-        if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') throw new Error('Secure randomness is unavailable in this settings view.');
-        var entropy = new Uint8Array(56); window.crypto.getRandomValues(entropy); message.auth_entropy = Array.from(entropy); entropy.fill(0);
-      } catch (e) { $('password').value = ''; say(e.message || 'Secure randomness is unavailable.', true); return; }
-    }
-    send(message).then(function (status) { $('password').value = ''; $('token').value = ''; delete message.auth_entropy; say('Signed in.'); show(status); })
+    var message = { type: 'connect', base: $('base').value, token: $('token').value };
+    send(message).then(function (status) { $('token').value = ''; say('Signed in.'); show(status); })
       .catch(function (e) { say(e.message, true); });
   });
   $('disconnect').addEventListener('click', function () {
