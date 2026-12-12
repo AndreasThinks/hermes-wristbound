@@ -1,7 +1,7 @@
 {
   "name": "hermes-wristbound",
   "author": "Hermes Wristbound",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
