@@ -1,4 +1,4 @@
-# Watch ↔ phone protocol (v5)
+# Watch ↔ phone protocol (v6)
 
 Pebble AppMessages between the watchapp (`watch/src/c/protocol.h`) and the Android companion (`android/.../pebble/Protocol.kt`). The phone holds all Hermes state and credentials; the watch holds only what is on screen.
 
@@ -16,7 +16,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 | Title | 10005 | cstring (≤ 47 bytes) |
 | Flags | 10006 | uint8 |
 | Index | 10007 | uint8 |
-| Total | 10008 | uint8 |
+| Total | 10008 | uint8 (uint32 in PET_DATA) |
 | MessageId | 10009 | cstring |
 | Role | 10010 | uint8: 0 user, 1 assistant, 2 tool, 3 system |
 | Text | 10011 | cstring (UTF-8, ≤ TextBudget − 1 bytes) |
@@ -33,7 +33,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 
 | Cmd | Name | Fields |
 |-----|------|--------|
-| 1 | HELLO | TextBudget, ProtoVersion, State (the watch's saved Quick launch), Flags (1: answers approvals; not sent by aplite), SessionId (last open, optional) |
+| 1 | HELLO | TextBudget, ProtoVersion, State (the watch's saved Quick launch), Flags (1: answers approvals; 2: can show the pet; neither sent by aplite), SessionId (last open, optional). With flag 2 also Index (pet box in pixels, before 2x drawing), Total (bits per pixel: 4 colour, 1 black and white), Length (most bytes one animation may use). |
 | 2 | LIST_SESSIONS | |
 | 3 | OPEN_SESSION | SessionId |
 | 4 | SEND | SessionId, Text |
@@ -49,6 +49,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 | 14 | AUDIO_PULL | MessageId, Offset, Length. The phone may send the clip up to Offset + Length. |
 | 15 | AUDIO_STOP | MessageId. Stop sending this clip. |
 | 16 | APPROVE | SessionId, MessageId (the request id), State (0 allow once, 1 allow for the session, 2 always allow, 3 deny). The answer to an APPROVAL. |
+| 17 | PET_PULL | State (pet state). Asks for that state's animation; answered with PET_DATA chunks. |
 
 ## Phone → watch (`Type`)
 
@@ -66,8 +67,10 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 | 10 | AUDIO_DATA | MessageId, Offset, Data. One chunk, in order. |
 | 11 | AUDIO_ROUTE | State (1 = headphones connected to the phone). Sent after HELLO and whenever headphones connect or disconnect; the watch offers *Play on headphones* only while it is 1. |
 | 12 | STREAM | SessionId, Text. The reply so far while Hermes writes it, at most every 0.7 s. The watch shows it in the open conversation only while that session's SUBMIT is queued or working; the history reload after the turn replaces it. A new segment (Hermes wrote some text, used a tool, then wrote more) replaces the text before it. |
-| 13 | CONFIG | State (Quick launch: 0 home, 1 dictate a new session, 2 recent audio, 3 play latest audio, 4 last session). Watch options are set in the companion app. Sent after HELLO once the phone has a choice saved, and when it changes; the watch stores it. A phone with nothing saved adopts the watch's value from HELLO. |
+| 13 | CONFIG | State (Quick launch: 0 home, 1 dictate a new session, 2 recent audio, 3 play latest audio, 4 last session), Flags (1: show the Hermes pet as the home screen). Watch options are set in the companion app. Sent after HELLO once the phone has a choice saved, and when it changes; the watch stores it. A phone with nothing saved adopts the watch's value from HELLO. |
 | 14 | APPROVAL | SessionId, MessageId (Hermes' request id), Title (session), Text (what Hermes wants to do, ≤ 480 bytes), Flags (the answers offered, as bits 1 << choice; deny is always offered), State (0 open, 1 closed: answered elsewhere, timed out, or the turn ended). Sent only to a watch whose HELLO set Flags 1; otherwise the phone posts a notification with the answers as actions. |
+| 15 | PET | State (pet state), Flags (1: a pet is available), Title (revision tag of the pet's sprite sheet; the watch drops cached animations when it changes). Sent after HELLO to a watch that set HELLO flag 2, and whenever the state, the pet or its availability changes. |
+| 16 | PET_DATA | Index (pet state), Offset, Total (whole animation size in bytes), Data. One chunk of an animation, in order, answering PET_PULL. |
 
 Session flags: 1 unread, 2 Telegram origin, 4 Hermes refused to continue it (for example a Kanban worker transcript), 8 Hermes is working. Message flags: 1 truncated (rest on phone), 2 Hermes generated audio for this reply, 4 pending, 8 requested (REPLY only), 16 open (REPLY only).
 
@@ -81,3 +84,17 @@ Session flags: 1 unread, 2 Telegram origin, 4 Hermes refused to continue it (for
 - A watch and phone on different protocol versions show "Update watch or phone app".
 - PLAY names one exact message id. With Route 0 and no headphones (they went between the menu and the press) the phone answers PLAYBACK state 3 instead of switching to the loudspeaker. Route 1 plays from the phone's built-in speaker even while headphones are connected. RESUME and REPLAY carry the route of the last PLAY; a missing Route counts as 0. The watch offers PLAY only for a message flagged HAS_AUDIO; a PLAY for a reply without Hermes audio is answered with PLAYBACK state 4 and nothing is read aloud.
 - Watch speaker (emery, flint and gabbro only). The phone decodes the reply's own Hermes audio, mixes it to mono, resamples it to 8 kHz 8-bit and caps it at 2 minutes (960 KB), so the watch never decodes anything. Flow control is pull based: the watch asks with AUDIO_PULL for as much as its ring buffer has room for (48 KB, about 6 s; 16 KB on flint), and the phone never sends past the last pull. The watch buffers before it starts, by an amount set from the link rate it measures, and goes back to buffering if the link falls behind. The phone keeps the last two converted clips, so Replay does not download again. A reply without Hermes audio is answered with Length 0 and a reason; nothing ever falls back to the phone's speaker.
+
+## Pet home screen (v6)
+
+Opt-in from the companion (*Watch → Home screen → Show my Hermes pet*). When it is on and Hermes has a pet, the watch's home screen shows the pet animating in its current state instead of the menu; with no pet, or on aplite, the menu stays. Buttons: Up continues the last session, Select starts a new session (or reopens a pending approval), Down opens Sessions, hold Down opens Recent audio, hold Select asks for the pet again.
+
+Pet states: 0 idle, 1 run, 2 review, 3 waiting, 4 wave, 5 jump, 6 failed. Hermes does not send a pet state, so the phone derives it like Hermes' own clients (failed > jump > wave > waiting > run > review > busy > idle) from the turns it runs, approvals, replies it records and `sessions.changed` on the change listener socket it already holds. No new polling: the sprite sheet is fetched with the gateway's `pet.info` once per revision (and again on `pet.changed`).
+
+The phone converts each state's row of the sheet to the watch's box and bits, and caches the result. An animation blob is:
+
+```
+[version=1][w][h][frames][colours][palette: colours × GColor8 byte][frame offsets: frames × u16 LE][RLE data]
+```
+
+Each RLE byte is `(run − 1) << 4 | index`, index 0 transparent, rows left to right, top to bottom. The watch draws it straight into the framebuffer at 2x. If a blob would pass the watch's Length, the phone uses fewer colours (15, 8, 4), then fewer frames, then a smaller box. The watch keeps the current and idle animations and drops the rest when memory is short; it animates for 30 s after a change, then rests on one frame and stirs every 8 s.

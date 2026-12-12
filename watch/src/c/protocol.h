@@ -3,11 +3,12 @@
 // Watch <-> Android AppMessage protocol. Keep in sync with
 // android/app/src/main/java/dev/wristbound/companion/pebble/Protocol.kt and docs/PROTOCOL.md.
 
-#define PROTO_VERSION 5
+#define PROTO_VERSION 6
 
 // Watch -> phone commands (MESSAGE_KEY_Cmd)
 typedef enum {
-  CMD_HELLO = 1,         // TextBudget, ProtoVersion, State (Quick launch), Flags (HELLO_FLAG_*), SessionId (last selected, optional)
+  CMD_HELLO = 1,         // TextBudget, ProtoVersion, State (Quick launch), Flags (HELLO_FLAG_*), SessionId (last selected, optional);
+                         // with HELLO_FLAG_PET also Index (pet frame size), Total (bits per pixel), Length (largest animation, bytes)
   CMD_LIST_SESSIONS = 2,
   CMD_OPEN_SESSION = 3,  // SessionId
   CMD_SEND = 4,          // SessionId, Text
@@ -23,6 +24,7 @@ typedef enum {
   CMD_AUDIO_PULL = 14,   // MessageId, Offset (bytes received), Length (room for this many more)
   CMD_AUDIO_STOP = 15,   // MessageId
   CMD_APPROVE = 16,      // SessionId, MessageId (the request), State (ApprovalChoice)
+  CMD_PET_PULL = 17,     // State (PetState): send this animation's frames
 } Command;
 
 // Phone -> watch message types (MESSAGE_KEY_Type)
@@ -39,12 +41,33 @@ typedef enum {
   TYPE_AUDIO_DATA = 10,    // MessageId, Offset, Data
   TYPE_AUDIO_ROUTE = 11,   // State (1 = headphones connected to the phone)
   TYPE_STREAM = 12,        // SessionId, Text: the reply so far, while Hermes writes it
-  TYPE_CONFIG = 13,        // State (QuickLaunch): watch options, set in the phone app
+  TYPE_CONFIG = 13,        // State (QuickLaunch), Flags (CONFIG_FLAG_*): watch options, set in the phone app
   TYPE_APPROVAL = 14,      // SessionId, MessageId (the request), Title, Text, Flags (choices), State (0 open, 1 closed)
+  TYPE_PET = 15,           // State (PetState), Flags (PET_FLAG_*), Title (sprite revision: frames from another are stale)
+  TYPE_PET_DATA = 16,      // Index (PetState), Offset, Total (animation bytes), Data: one piece of an animation
 } MessageType;
 
 // HELLO Flags.
 #define HELLO_FLAG_APPROVALS 1 // answers approval requests on the watch
+#define HELLO_FLAG_PET       2 // can show the pet home screen
+
+// CONFIG Flags.
+#define CONFIG_FLAG_PET_HOME 1 // Home is the pet, when Hermes has one
+
+// PET Flags.
+#define PET_FLAG_AVAILABLE 1 // Hermes has a pet and the phone can draw it
+
+// What the pet is doing: Hermes' seven pet animations (agent/pet/constants.py PetState).
+typedef enum {
+  PET_IDLE = 0,
+  PET_RUN = 1,     // running a tool
+  PET_REVIEW = 2,  // thinking
+  PET_WAITING = 3, // needs you
+  PET_WAVE = 4,    // just replied
+  PET_JUMP = 5,    // all done
+  PET_FAILED = 6,
+  PET_STATE_COUNT = 7,
+} PetState;
 
 // Hermes' answers to an approval request; an APPROVAL's Flags offer them as bits (1 << choice).
 typedef enum {

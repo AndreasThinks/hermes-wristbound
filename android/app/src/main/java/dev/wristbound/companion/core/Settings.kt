@@ -78,6 +78,11 @@ class Settings(context: Context) : BoundCredentialStore {
         get() = prefs.getInt("quick_launch_on_watch", -1).takeIf { it >= 0 }
         set(v) = prefs.edit().apply { if (v == null) remove("quick_launch_on_watch") else putInt("quick_launch_on_watch", v) }.apply()
 
+    /** Home on the watch is your Hermes pet, live, instead of the menu (when Hermes has a pet). */
+    var petHome: Boolean
+        get() = prefs.getBoolean("pet_home", false)
+        set(v) = prefs.edit().putBoolean("pet_home", v).apply()
+
     /** Show chats from Telegram and other messaging platforms on the watch. */
     var showMessaging: Boolean
         get() = prefs.getBoolean("include_telegram", true)

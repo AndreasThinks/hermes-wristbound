@@ -1,6 +1,7 @@
 #include "comm.h"
 #include "approval.h"
 #include "model.h"
+#include "pet.h"
 #include "speaker.h"
 
 #if defined(PBL_PLATFORM_APLITE)
@@ -89,9 +90,19 @@ static void prv_pump(void) {
       // What the watch opens on, so a phone that has no choice saved yet keeps the watch's.
       dict_write_uint8(iter, MESSAGE_KEY_State, g_model.quick_launch);
       // Flags: what this watchapp can do beyond the basics.
+      {
+        uint8_t flags = 0;
 #if defined(APPROVAL_ENABLED)
-      dict_write_uint8(iter, MESSAGE_KEY_Flags, HELLO_FLAG_APPROVALS);
+        flags |= HELLO_FLAG_APPROVALS;
 #endif
+#if defined(PET_ENABLED)
+        flags |= HELLO_FLAG_PET;
+        dict_write_uint8(iter, MESSAGE_KEY_Index, pet_box());
+        dict_write_uint8(iter, MESSAGE_KEY_Total, pet_bits());
+        dict_write_uint16(iter, MESSAGE_KEY_Length, pet_max_bytes());
+#endif
+        dict_write_uint8(iter, MESSAGE_KEY_Flags, flags);
+      }
       if (p->session_id[0]) {
         dict_write_cstring(iter, MESSAGE_KEY_SessionId, p->session_id);
       }
@@ -135,6 +146,11 @@ static void prv_pump(void) {
       dict_write_cstring(iter, MESSAGE_KEY_SessionId, p->session_id);
       dict_write_cstring(iter, MESSAGE_KEY_MessageId, p->message_id);
       dict_write_uint8(iter, MESSAGE_KEY_State, p->route);
+      break;
+#endif
+#if defined(PET_ENABLED)
+    case CMD_PET_PULL:
+      dict_write_uint8(iter, MESSAGE_KEY_State, p->route); // the animation rides in the route byte
       break;
 #endif
     default:
@@ -319,8 +335,26 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
       break;
     case TYPE_CONFIG:
       g_model.quick_launch = prv_int(iter, MESSAGE_KEY_State, QUICK_HOME) % QUICK_COUNT;
+      g_model.pet_home = (prv_int(iter, MESSAGE_KEY_Flags, 0) & CONFIG_FLAG_PET_HOME) != 0;
       model_save_prefs();
+      if (s_handlers.config_changed) {
+        s_handlers.config_changed();
+      }
       break;
+#if defined(PET_ENABLED)
+    case TYPE_PET:
+      pet_on_state(prv_int(iter, MESSAGE_KEY_State, PET_IDLE), prv_int(iter, MESSAGE_KEY_Flags, 0),
+                   prv_str(iter, MESSAGE_KEY_Title));
+      break;
+    case TYPE_PET_DATA: {
+      Tuple *data = dict_find(iter, MESSAGE_KEY_Data);
+      if (data && data->type == TUPLE_BYTE_ARRAY) {
+        pet_on_data(prv_int(iter, MESSAGE_KEY_Index, PET_STATE_COUNT), prv_int(iter, MESSAGE_KEY_Offset, 0),
+                    prv_int(iter, MESSAGE_KEY_Total, 0), data->value->data, data->length);
+      }
+      break;
+    }
+#endif
     case TYPE_STATUS:
       prv_set_conn(prv_int(iter, MESSAGE_KEY_State, CONN_ERROR), prv_str(iter, MESSAGE_KEY_Detail));
       break;
@@ -521,6 +555,12 @@ void comm_audio_stop(const char *message_id) {
 
 uint32_t comm_inbox_size(void) {
   return s_inbox_size;
+}
+
+void comm_pet_pull(uint8_t state) {
+  Pending p = prv_pending(CMD_PET_PULL);
+  p.route = state;
+  prv_enqueue(&p);
 }
 
 #if defined(APPROVAL_ENABLED)

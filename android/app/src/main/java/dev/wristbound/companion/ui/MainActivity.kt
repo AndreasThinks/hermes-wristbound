@@ -324,6 +324,18 @@ class MainActivity : AppCompatActivity() {
         val s = controller.settings
         column.addView(button("Open Wristbound on the watch", primary = false) { lifecycleScope.launch { controller.openWatchApp() } })
 
+        column.addView(heading("Home screen"))
+        column.addView(switch("Show my Hermes pet", s.petHome) {
+            s.petHome = it
+            controller.onPetHomeChanged()
+        })
+        column.addView(note(
+            "Home shows your Hermes pet, animated to match what Hermes is doing, instead of the menu. " +
+                "Up continues your last session, Select starts a new one (or answers a question Hermes is " +
+                "waiting on), Down lists sessions and holding Down opens Recent audio. Needs a pet set in " +
+                "Hermes (/pet); without one, Home stays the menu. Not on the original Pebble.",
+        ))
+
         column.addView(heading("Quick Launch opens on"))
         column.addView(note(
             "Used only when Wristbound is started from a Quick Launch button; opening it from the " +

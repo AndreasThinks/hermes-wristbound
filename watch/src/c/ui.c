@@ -3,6 +3,7 @@
 #include "banner.h"
 #include "comm.h"
 #include "model.h"
+#include "pet.h"
 #include "speaker.h"
 #include "splash.h"
 #include "theme.h"
@@ -1576,6 +1577,33 @@ static void prv_main_unload(Window *window) {
   s_main_menu = NULL;
 }
 
+#if defined(PET_ENABLED)
+// Home came back on top (the splash went, or the pet was put away): the pet goes over it if
+// it should.
+static void prv_main_appear(Window *window) {
+  pet_sync();
+}
+
+static void prv_pet_new_session(void) { prv_open_compose(COMPOSE_NEW_SESSION); }
+static void prv_pet_continue(void) { prv_open_conv(false); }
+static void prv_pet_refresh(void) {
+  comm_list_sessions();
+  comm_list_audio();
+}
+#endif
+
+#if defined(BANNER_ENABLED)
+// Home is on top: the menu, or the pet over it.
+static bool prv_home_on_top(void) {
+#if defined(PET_ENABLED)
+  if (pet_on_top()) {
+    return true;
+  }
+#endif
+  return window_stack_get_top_window() == s_main_window;
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Comm callbacks
 
@@ -1593,6 +1621,9 @@ void ui_sessions_changed(void) {
   if (s_main_menu) {
     menu_layer_reload_data(s_main_menu);
   }
+#if defined(PET_ENABLED)
+  pet_redraw();
+#endif
   if (!s_sessions_menu) {
     return;
   }
@@ -1666,6 +1697,9 @@ void ui_stream_changed(void) {
 }
 
 void ui_status_changed(void) {
+#if defined(PET_ENABLED)
+  pet_redraw();
+#endif
   if (s_main_menu) {
     menu_layer_reload_data(s_main_menu);
   }
@@ -1733,7 +1767,7 @@ static char *s_alert_text;
 static bool s_launched_for_alert;
 
 static void prv_alert_expired(void) {
-  if (s_launched_for_alert && window_stack_get_top_window() == s_main_window) {
+  if (s_launched_for_alert && prv_home_on_top()) {
     window_stack_pop_all(false);
   }
 }
@@ -1828,7 +1862,19 @@ void ui_init(void) {
   window_set_window_handlers(s_main_window, (WindowHandlers) {
     .load = prv_main_load,
     .unload = prv_main_unload,
+#if defined(PET_ENABLED)
+    .appear = prv_main_appear,
+#endif
   });
+#if defined(PET_ENABLED)
+  pet_init(s_main_window, (PetActions) {
+    .new_session = prv_pet_new_session,
+    .continue_last = prv_pet_continue,
+    .sessions = prv_open_sessions_window,
+    .audio = prv_open_audio_window,
+    .refresh = prv_pet_refresh,
+  });
+#endif
   window_stack_push(s_main_window, true);
   if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH && g_model.quick_launch != QUICK_HOME) {
     // Straight to the shortcut, no splash; Back still lands on Home. Started once the event
@@ -1870,6 +1916,12 @@ void ui_approval(const char *session_id, const char *request_id, const char *tit
 }
 #endif
 
+void ui_config_changed(void) {
+#if defined(PET_ENABLED)
+  pet_sync();
+#endif
+}
+
 void ui_deinit(void) {
 #if defined(APPROVAL_ENABLED)
   approval_deinit();
@@ -1898,6 +1950,9 @@ void ui_deinit(void) {
   if (s_audio_window) {
     window_destroy(s_audio_window);
   }
+#if defined(PET_ENABLED)
+  pet_deinit();
+#endif
   window_destroy(s_main_window);
   splash_deinit();
   theme_deinit();

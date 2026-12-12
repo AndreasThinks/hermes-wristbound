@@ -18,6 +18,10 @@ import dev.wristbound.companion.pebble.WatchCodec
 import dev.wristbound.companion.pebble.WatchCommand
 import dev.wristbound.companion.pebble.WatchLink
 import dev.wristbound.companion.pebble.WatchStream
+import dev.wristbound.companion.pet.PetDisplay
+import dev.wristbound.companion.pet.PetMood
+import dev.wristbound.companion.pet.PetSource
+import dev.wristbound.companion.pet.PetState
 import dev.wristbound.companion.playback.AudioDecoder
 import dev.wristbound.companion.playback.PcmConverter
 import kotlinx.coroutines.withContext
@@ -103,11 +107,20 @@ class Wristbound private constructor(context: Context) {
     private val alerts = ReplyAlerts(state, ::alertPolicy, log = ::recordAlert) { deliverAlert(it) }
     private val audioDir = File(app.cacheDir, "audio").apply { mkdirs() }
 
+    /** The pet home screen: the user's Hermes pet and what it is doing. */
+    private val pets = PetSource(File(app.filesDir, "pet"), PetSource::androidDecoder)
+    private val mood = PetMood()
+    /** How the open watch draws the pet; null when it cannot. */
+    @Volatile private var petDisplay: PetDisplay? = null
+    @Volatile private var petSent: Triple<PetState, Boolean, String>? = null
+    private var petTimer: Job? = null
+
     /** Hermes' change broadcasts, so replies are found within seconds rather than at the next check. */
     private val listener = ChangeListener(
         scope,
         open = { api()?.openListener() ?: throw IOException("Not signed in") },
         onChange = { pollOnce() },
+        onEvent = { type -> onHermesEvent(type) },
         awake = { block -> awake(LISTEN_WAKE_MS) { block() } },
         // Quick while someone is looking at the watch or waiting on a turn; spaced out otherwise.
         minGapMs = { if (watchOpen || activeTurns.isNotEmpty()) 0L else ChangeListener.BUSY_GAP_MS },
@@ -212,6 +225,8 @@ class Wristbound private constructor(context: Context) {
             is WatchCommand.Hello -> {
                 textBudget = cmd.textBudget.coerceIn(64, 4000)
                 watchApproves = cmd.approvals
+                petDisplay = cmd.pet
+                petSent = null
                 if (cmd.protoVersion != Protocol.VERSION) {
                     watch.send(WatchCodec.status(Protocol.Conn.ERROR, "Update watch or phone app"))
                 }
@@ -219,7 +234,10 @@ class Wristbound private constructor(context: Context) {
                 val plan = QuickLaunchSync.onHello(settings.quickLaunch, cmd.quickLaunch)
                 plan.adopt?.let { settings.quickLaunch = it }
                 plan.confirmed?.let { confirmQuickLaunch(it) }
+                // CONFIG carries the pet setting too: echo the watch's own Quick Launch when none is chosen here.
                 plan.send?.let { sendQuickLaunch(it) }
+                    ?: watch.send(WatchCodec.config(settings.quickLaunch ?: cmd.quickLaunch ?: Protocol.QuickLaunch.HOME, settings.petHome))
+                if (cmd.pet != null) scope.launch { refreshPet() }
                 watch.send(WatchCodec.audioRoute(playback.hasPrivateOutput()))
                 // Before the session list: that waits on Hermes, and the user is looking at the
                 // watch for this reply now. A stale request (the launch failed long ago) is dropped.
@@ -250,6 +268,7 @@ class Wristbound private constructor(context: Context) {
             is WatchCommand.AudioPull -> watchStream.pull(cmd.messageId, cmd.offset, cmd.length)
             is WatchCommand.AudioStop -> watchStream.stop(cmd.messageId)
             is WatchCommand.Approve -> answerApproval(cmd.requestId, cmd.choice)
+            is WatchCommand.PetPull -> sendPetAnimation(cmd.state)
             is WatchCommand.OpenReply -> {
                 state.markHeard(cmd.messageId)
                 sendReplyToWatch(cmd.sessionId, cmd.messageId, requested = true)
@@ -467,7 +486,10 @@ class Wristbound private constructor(context: Context) {
     private fun startTurn(existing: String?, text: String) {
         val api = api() ?: return
         val key = existing ?: NEW_SESSION_TARGET
+        val moodKey = "turn-" + System.nanoTime()
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            mood.turn(moodKey, PetMood.Phase.THINKING)
+            pushPet()
             var sessionId = existing
             val title = existing?.let { sessionsById[it]?.displayTitle } ?: Text.forWatch(text.lineSequence().first().take(40))
             val tool = settings.toolActivity
@@ -485,6 +507,8 @@ class Wristbound private constructor(context: Context) {
                 existing, text,
                 onProgress = { s, d -> submitState(sessionId, s, d) },
                 onTool = { name ->
+                    mood.turn(moodKey, PetMood.Phase.TOOL)
+                    pushPet()
                     if (tool != ToolActivity.HIDDEN) submitState(sessionId, Protocol.Submit.WORKING, "Using $name")
                     if (tool == ToolActivity.NOTIFY && !watchOpen) notifier.toolActivity(title, name)
                 },
@@ -495,7 +519,13 @@ class Wristbound private constructor(context: Context) {
                     currentCoroutineContext()[Job]?.let { activeTurns[id] = it }
                     watch.send(WatchCodec.sessionOpened(WatchSession(id, title, 0)))
                 },
-                onDelta = { stream.delta(it) },
+                onDelta = {
+                    if (mood.state() == PetState.RUN) {
+                        mood.turn(moodKey, PetMood.Phase.THINKING)
+                        pushPet()
+                    }
+                    stream.delta(it)
+                },
                 onApproval = { request, answer ->
                     val sid = sessionId
                     if (sid == null) {
@@ -510,6 +540,12 @@ class Wristbound private constructor(context: Context) {
             // The turn is over: any question it asked is settled.
             approvals.values.filter { it.sessionId == sessionId }.forEach { closeApproval(it.request.id) }
             notifier.clearToolActivity()
+            mood.turnEnded(
+                moodKey,
+                failed = outcome is TurnOutcome.Failed || outcome is TurnOutcome.AuthFailed || outcome is TurnOutcome.ReadOnly,
+                replied = outcome is TurnOutcome.Completed,
+            )
+            pushPet()
             val sid = sessionId
             when (outcome) {
                 is TurnOutcome.Completed -> submitState(sid, Protocol.Submit.COMPLETED, "Reply received")
@@ -529,6 +565,7 @@ class Wristbound private constructor(context: Context) {
             }
         }
         job.invokeOnCompletion {
+            mood.turnEnded(moodKey, failed = false, replied = false) // cancelled before the end
             activeTurns.values.removeAll { it === job }
             refreshService()
         }
@@ -554,6 +591,8 @@ class Wristbound private constructor(context: Context) {
      * a notification with the answers as actions, which the Pebble mirrors. Always alerts.
      */
     private suspend fun showApproval(open: OpenApproval) {
+        mood.waiting(approvals.isNotEmpty())
+        pushPet()
         val r = open.request
         val text = listOf(r.description, r.command).filter { it.isNotBlank() }.distinct().joinToString("\n")
             .ifBlank { "Hermes wants to go ahead" }
@@ -585,6 +624,8 @@ class Wristbound private constructor(context: Context) {
     /** Hermes stopped waiting (answered elsewhere, timed out, or the turn ended). */
     private suspend fun closeApproval(requestId: String) {
         val open = approvals.remove(requestId) ?: return
+        mood.waiting(approvals.isNotEmpty())
+        pushPet()
         notifier.clearApproval(requestId)
         if (watchOpen && watchApproves) {
             watch.send(WatchCodec.approval(open.sessionId, requestId, open.title, "", emptyList(), closed = true, textBudget))
@@ -606,6 +647,11 @@ class Wristbound private constructor(context: Context) {
     private fun recordAlert(record: AlertRecord) {
         state.recordAlert(if (settings.privatePreviews) record.copy(preview = "") else record)
         _alertLog.value = state.recentAlerts()
+        // A reply from elsewhere: the pet waves (our own turns wave as they end).
+        if (record.kind != ReplyKind.WATCH_TURN) {
+            mood.replied(finished = false)
+            scope.launch { pushPet() }
+        }
     }
 
     private val _alertLog = MutableStateFlow(state.recentAlerts())
@@ -706,7 +752,7 @@ class Wristbound private constructor(context: Context) {
 
     /** Send the Quick Launch choice; it counts as applied only once the watch acknowledges it. */
     private suspend fun sendQuickLaunch(choice: Int) {
-        if (watch.send(WatchCodec.config(choice)) && settings.quickLaunch == choice) confirmQuickLaunch(choice)
+        if (watch.send(WatchCodec.config(choice, settings.petHome)) && settings.quickLaunch == choice) confirmQuickLaunch(choice)
     }
 
     /** The Quick Launch choice changed in the companion app: pending until the watch confirms it. */
@@ -714,6 +760,68 @@ class Wristbound private constructor(context: Context) {
         settings.quickLaunch = choice
         _quickLaunch.value = QuickLaunchSync.status(choice, settings.quickLaunchOnWatch)
         if (watchOpen) scope.launch { sendQuickLaunch(choice) }
+    }
+
+    /** The pet home screen was switched on or off in the companion app. */
+    fun onPetHomeChanged() {
+        if (!watchOpen) return
+        scope.launch {
+            watch.send(WatchCodec.config(settings.quickLaunch ?: settings.quickLaunchOnWatch ?: Protocol.QuickLaunch.HOME, settings.petHome))
+            petSent = null
+            refreshPet()
+        }
+    }
+
+    // -- pet home screen ------------------------------------------------------------------------
+
+    /** Hermes broadcasts that move the pet: work in any session, or a new pet. */
+    private fun onHermesEvent(type: String) {
+        when (type) {
+            ChangeListener.SESSIONS_CHANGED -> if (activeTurns.isEmpty()) {
+                mood.busyElsewhere()
+                scope.launch { pushPet() }
+            }
+            PET_CHANGED -> scope.launch { refreshPet() }
+        }
+    }
+
+    /** Ask Hermes for the active pet, then tell the watch. Only while it shows the pet home. */
+    private suspend fun refreshPet() {
+        if (!watchOpen || petDisplay == null || !settings.petHome) return
+        val api = api() ?: return
+        if (pets.refresh(api)) petSent = null
+        pushPet()
+    }
+
+    /** Tell an open watch what the pet is doing, when that changed. */
+    private suspend fun pushPet() {
+        if (!watchOpen || petDisplay == null || !settings.petHome) return
+        val p = pets.pet
+        val available = p != null && !pets.none
+        val now = Triple(mood.state(), available, if (available) pets.revisionTag() else "")
+        synchronized(this) {
+            petTimer?.cancel()
+            // A reply or a spell of work elsewhere ends by itself: look again then.
+            mood.nextChangeAt()?.let { at ->
+                petTimer = scope.launch {
+                    delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 50)
+                    pushPet()
+                }
+            }
+        }
+        if (now == petSent) return
+        if (watch.send(WatchCodec.pet(now.first, now.second, now.third))) petSent = now
+    }
+
+    /** The watch wants one animation: made from the pet sheet for this watch, sent in pieces. */
+    private suspend fun sendPetAnimation(state: PetState) {
+        val display = petDisplay ?: return
+        val blob = pets.animation(state, display) ?: return
+        if (blob.size > display.maxBytes) {
+            Log.w(TAG, "pet animation $state is ${blob.size} bytes, more than the watch takes")
+            return
+        }
+        watch.sendAll(WatchCodec.petData(state, blob, textBudget))
     }
 
     /** A watch option changed in the companion app: tell an open watchapp now. */
@@ -978,6 +1086,8 @@ class Wristbound private constructor(context: Context) {
     }
 
     companion object {
+        /** Hermes broadcasts this when the active pet is swapped or redrawn. */
+        const val PET_CHANGED = "pet.changed"
         private const val TAG = "Wristbound"
         private const val DUPLICATE_WINDOW_MS = 15_000L
         /** How long an Open in Wristbound waits for the watchapp to start before it is dropped. */
