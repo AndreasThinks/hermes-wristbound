@@ -67,6 +67,7 @@ typedef struct {
   char conn_detail[DETAIL_LEN];
 
   QuickLaunch quick_launch;
+  bool pet_home; // Home is the pet when Hermes has one (set in the phone app)
   bool headphones; // headphones are connected to the phone
   Session sessions[MAX_SESSIONS];
   int session_count;

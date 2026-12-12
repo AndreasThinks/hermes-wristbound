@@ -46,6 +46,8 @@ class ChangeListener(
     private val open: suspend () -> Gateway,
     /** Something changed in Hermes: check for replies. */
     private val onChange: suspend () -> Unit,
+    /** Every broadcast as it arrives, by type (`sessions.changed`, `pet.changed`, …). Must not block. */
+    private val onEvent: (String) -> Unit = {},
     /** Keep the CPU awake while [block] runs; the change arrived on a packet that woke the phone briefly. */
     private val awake: suspend (suspend () -> Unit) -> Unit = { it() },
     private val debounceMs: Long = DEBOUNCE_MS,
@@ -171,7 +173,10 @@ class ChangeListener(
             // Replies may have landed while the socket was down: catch up once.
             changes.trySend(Unit)
             try {
-                for (event in g.events) if (event.type == SESSIONS_CHANGED) changes.trySend(Unit)
+                for (event in g.events) {
+                    runCatching { onEvent(event.type) }
+                    if (event.type == SESSIONS_CHANGED) changes.trySend(Unit)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

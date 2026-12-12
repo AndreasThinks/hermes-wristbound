@@ -10,7 +10,7 @@ import java.util.UUID
  */
 object Protocol {
     val WATCHAPP_UUID: UUID = UUID.fromString("094c587f-8bd7-4377-aa6b-ff55eb724b27")
-    const val VERSION = 5
+    const val VERSION = 6
 
     object Key {
         const val CMD = 10000u
@@ -53,6 +53,8 @@ object Protocol {
         const val AUDIO_PULL = 14
         const val AUDIO_STOP = 15
         const val APPROVE = 16
+        /** STATE = the pet animation the watch wants frames for. */
+        const val PET_PULL = 17
     }
 
     object Type {
@@ -73,12 +75,30 @@ object Protocol {
         const val CONFIG = 13
         /** Hermes asks before a step: SessionId, MessageId (request), Title, Text, Flags (choices), State (0 open, 1 closed). */
         const val APPROVAL = 14
+        /** What the pet is doing: STATE (PetState), FLAGS (PetFlag), TITLE (sprite revision). */
+        const val PET = 15
+        /** One piece of a pet animation: INDEX (PetState), OFFSET, TOTAL (animation bytes), DATA. */
+        const val PET_DATA = 16
     }
 
     /** HELLO Flags: what the watchapp can do. */
     object HelloFlag {
         /** It shows approval requests and answers them (not aplite: no room). */
         const val APPROVALS = 1
+        /** It can show the pet home screen; INDEX, TOTAL and LENGTH then say how to draw for it. */
+        const val PET = 2
+    }
+
+    /** CONFIG Flags. */
+    object ConfigFlag {
+        /** Home is the pet, when Hermes has one. */
+        const val PET_HOME = 1
+    }
+
+    /** PET Flags. */
+    object PetFlag {
+        /** Hermes has a pet and the phone can draw it. */
+        const val AVAILABLE = 1
     }
 
     /** Hermes' approval answers, by the number the watch uses; an APPROVAL's Flags offer them as bits. */

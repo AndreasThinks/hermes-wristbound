@@ -3,13 +3,23 @@ package dev.wristbound.companion.pebble
 import dev.wristbound.companion.core.AudioItem
 import dev.wristbound.companion.core.WatchMessage
 import dev.wristbound.companion.core.WatchSession
+import dev.wristbound.companion.pet.PetDisplay
+import dev.wristbound.companion.pet.PetState
 import dev.wristbound.companion.pebble.Protocol.Key
 import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 
 /** Commands decoded from watch AppMessages. */
 sealed class WatchCommand {
-    data class Hello(val textBudget: Int, val protoVersion: Int, val quickLaunch: Int?, val sessionId: String?, val approvals: Boolean = false) : WatchCommand()
+    data class Hello(
+        val textBudget: Int,
+        val protoVersion: Int,
+        val quickLaunch: Int?,
+        val sessionId: String?,
+        val approvals: Boolean = false,
+        /** How this watch draws the pet, or null when it cannot (aplite, or an older watchapp). */
+        val pet: PetDisplay? = null,
+    ) : WatchCommand()
     data object ListSessions : WatchCommand()
     data class OpenSession(val sessionId: String) : WatchCommand()
     data class Send(val sessionId: String, val text: String) : WatchCommand()
@@ -28,6 +38,8 @@ sealed class WatchCommand {
     data class AudioStop(val messageId: String) : WatchCommand()
     /** The user's answer to approval [requestId]: one of [Protocol.APPROVAL_CHOICES]. */
     data class Approve(val sessionId: String, val requestId: String, val choice: String) : WatchCommand()
+    /** The watch wants the frames of one pet animation. */
+    data class PetPull(val state: PetState) : WatchCommand()
 }
 
 /** Pure encoding/decoding between the protocol and PebbleKit dictionaries. */
@@ -54,6 +66,12 @@ object WatchCodec {
                 quickLaunch = int(Key.STATE)?.takeIf { it in 0 until Protocol.QuickLaunch.COUNT },
                 sessionId = str(Key.SESSION_ID)?.takeIf { it.isNotEmpty() },
                 approvals = ((int(Key.FLAGS) ?: 0) and Protocol.HelloFlag.APPROVALS) != 0,
+                pet = if (((int(Key.FLAGS) ?: 0) and Protocol.HelloFlag.PET) == 0) null else {
+                    val box = int(Key.INDEX) ?: 0
+                    val bits = int(Key.TOTAL) ?: 0
+                    val max = int(Key.LENGTH) ?: 0
+                    if (box in 16..160 && (bits == 1 || bits == 4) && max >= 512) PetDisplay(box, bits, max) else null
+                },
             )
             Protocol.Cmd.LIST_SESSIONS -> WatchCommand.ListSessions
             Protocol.Cmd.OPEN_SESSION -> str(Key.SESSION_ID)?.let { WatchCommand.OpenSession(it) }
@@ -95,6 +113,7 @@ object WatchCodec {
                 val choice = Protocol.APPROVAL_CHOICES.getOrNull(int(Key.STATE) ?: -1) ?: return null
                 WatchCommand.Approve(sid, rid, choice)
             }
+            Protocol.Cmd.PET_PULL -> PetState.fromCode(int(Key.STATE))?.let { WatchCommand.PetPull(it) }
             Protocol.Cmd.OPEN_REPLY -> {
                 val sid = str(Key.SESSION_ID)?.takeIf { it.isNotEmpty() } ?: return null
                 val mid = str(Key.MESSAGE_ID)?.takeIf { it.isNotEmpty() } ?: return null
@@ -215,10 +234,36 @@ object WatchCodec {
     }
 
     /** Watch settings that live in the companion app. */
-    fun config(quickLaunch: Int): PebbleDictionary = mapOf(
+    fun config(quickLaunch: Int, petHome: Boolean = false): PebbleDictionary = mapOf(
         Key.TYPE to u8(Protocol.Type.CONFIG),
         Key.STATE to u8(quickLaunch.coerceIn(0, Protocol.QuickLaunch.COUNT - 1)),
+        Key.FLAGS to u8(if (petHome) Protocol.ConfigFlag.PET_HOME else 0),
     )
+
+    /** What the pet is doing; [revision] names the sprite, so the watch drops frames of another. */
+    fun pet(state: PetState, available: Boolean, revision: String): PebbleDictionary = mapOf(
+        Key.TYPE to u8(Protocol.Type.PET),
+        Key.STATE to u8(state.code),
+        Key.FLAGS to u8(if (available) Protocol.PetFlag.AVAILABLE else 0),
+        Key.TITLE to text(revision, PET_REVISION_BUDGET),
+    )
+
+    /** One animation for the watch, cut into pieces of at most [chunk] bytes. */
+    fun petData(state: PetState, blob: ByteArray, chunk: Int): List<PebbleDictionary> {
+        val size = chunk.coerceAtLeast(64)
+        return (blob.indices step size).map { offset ->
+            mapOf(
+                Key.TYPE to u8(Protocol.Type.PET_DATA),
+                Key.INDEX to u8(state.code),
+                Key.OFFSET to PebbleDictionaryItem.UInt32(offset.toUInt()),
+                Key.TOTAL to PebbleDictionaryItem.UInt32(blob.size.toUInt()),
+                Key.DATA to PebbleDictionaryItem.Bytes(blob.copyOfRange(offset, minOf(blob.size, offset + size))),
+            )
+        }
+    }
+
+    /** The watch keeps the revision in 24 bytes (watch/src/c/pet.c). */
+    const val PET_REVISION_BUDGET = 23
 
     fun playback(messageId: String?, state: Protocol.Playback, detail: String): PebbleDictionary = mapOf(
         Key.TYPE to u8(Protocol.Type.PLAYBACK),

@@ -10,10 +10,17 @@ It speaks the AppMessage protocol from docs/PROTOCOL.md with canned data: no Her
     python3 tools/fake_phone.py basalt textalert &    # the same, a text reply with a short list
     python3 tools/fake_phone.py basalt quick=1 &      # Quick launch choice the phone app sends (TYPE_CONFIG)
     python3 tools/fake_phone.py basalt approve &      # a sent message makes Hermes ask before a command
+    python3 tools/fake_phone.py basalt pet=DIR &      # pet home screen, animations from DIR (see below)
     pebble emu-button click select --emulator basalt
     pebble screenshot --emulator basalt
 
 The pypkjs port is read from pebble-tool's state file in the active temporary directory.
+
+pet=DIR turns the pet home screen on. DIR holds animations as the companion makes them, one folder
+per watch kind (<box>-<bits>, from HELLO) with <state>.bin in each: the Android unit test
+PetExportTest writes them (PET_SHEET=sheet.png PET_OUT=DIR ./gradlew testDebugUnitTest --tests
+'*PetExportTest*'). The pet's state is read from /tmp/pet_state (a number 0-6) and sent when it
+changes, so `echo 1 > /tmp/pet_state` makes it run.
 """
 import json
 import math
@@ -60,7 +67,7 @@ AUDIO = [
 TONE = bytes(int(100 * math.sin(2 * math.pi * 440 * i / 8000)) & 0xFF for i in range(8000 * 4))
 
 
-def main(platform, headphones, alert, quick, approve=False, text_alert=False):
+def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None):
     with open(os.path.join(tempfile.gettempdir(), "pb-emulator.json")) as state_file:
         state = json.load(state_file)[platform]
     port = next(iter(state.values()))["pypkjs"]["port"]
@@ -77,7 +84,7 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False):
             elif isinstance(value, bytes):
                 out[K[name]] = ByteArray(value)
             else:
-                out[K[name]] = Uint32(value) if name in ("Time", "Offset", "Length") else Uint8(value)
+                out[K[name]] = Uint32(value) if name in ("Time", "Offset", "Length") or (name == "Total" and fields.get("Type") == 16) else Uint8(value)
         svc.send_message(APP_UUID, out)
         time.sleep(0.25)
 
@@ -153,13 +160,43 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False):
         MESSAGES.append((str(len(MESSAGES) + 1), 1, STREAMED, 0))
         send_messages(sid)
 
+    pet = {"kind": None, "state": None}
+
+    def pet_state():
+        try:
+            with open("/tmp/pet_state") as f:
+                return int(f.read().strip() or 0) % 7
+        except (OSError, ValueError):
+            return 0
+
+    def pet_watcher():
+        while True:
+            time.sleep(1)
+            if pet["kind"] and pet_state() != pet["state"]:
+                pet["state"] = pet_state()
+                send({"Type": 15, "State": pet["state"], "Flags": 1, "Title": "rev1"})
+
+    if pet_dir:
+        threading.Thread(target=pet_watcher, daemon=True).start()
+
+    def send_pet_animation(state):
+        path = os.path.join(pet_dir, pet["kind"], f"{state}.bin")
+        with open(path, "rb") as f:
+            blob = f.read()
+        for off in range(0, len(blob), 1000):
+            send({"Type": 16, "Index": state, "Offset": off, "Total": len(blob), "Data": blob[off:off + 1000]})
+
     def on_message(tid, app, data):
         named = {NAMES.get(k, k): v for k, v in data.items()}
         print("watch ->", {k: v for k, v in named.items() if k != "Data"}, flush=True)
         cmd = named.get("Cmd")
         if cmd == 1:
             send({"Type": 11, "State": 1 if headphones else 0})
-            send({"Type": 13, "State": quick})
+            send({"Type": 13, "State": quick, "Flags": 1 if pet_dir else 0})
+            if pet_dir and named.get("Flags", 0) & 2:
+                pet["kind"] = f'{named.get("Index")}-{named.get("Total")}'
+                pet["state"] = pet_state()
+                send({"Type": 15, "State": pet["state"], "Flags": 1, "Title": "rev1"})
             if alert:
                 threading.Timer(8, lambda: send({
                     "Type": 4, "SessionId": "tg_1", "MessageId": "42", "Title": "Index: groceries",
@@ -202,6 +239,8 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False):
         elif cmd == 15:
             stream["id"] = None
             jobs.put(("stop", named.get("MessageId", "")))
+        elif cmd == 17 and pet_dir and pet["kind"]:
+            threading.Thread(target=send_pet_animation, args=(named.get("State", 0),), daemon=True).start()
         elif cmd in (7, 10):
             send({"Type": 5, "MessageId": "", "State": 2 if cmd == 7 else 0, "Detail": ""})
 
@@ -215,4 +254,4 @@ if __name__ == "__main__":
     flags = sys.argv[2:]
     quick = next((int(f.split("=")[1]) for f in flags if f.startswith("quick=")), 0)
     main(sys.argv[1] if len(sys.argv) > 1 else "basalt", "headphones" in flags, "alert" in flags, quick,
-         "approve" in flags, "textalert" in flags)
+         "approve" in flags, "textalert" in flags, next((f.split("=", 1)[1] for f in flags if f.startswith("pet=")), None))

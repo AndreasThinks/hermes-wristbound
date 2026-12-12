@@ -4,6 +4,8 @@
 #define PERSIST_OLD_INCLUDE_TELEGRAM 1
 #define PERSIST_OPEN_SESSION 2
 #define PERSIST_QUICK_LAUNCH 3
+#define PERSIST_PET_HOME 4
+// Key 5 is pet.c's: whether there was a pet last time.
 
 Model g_model;
 
@@ -17,6 +19,7 @@ void model_init(void) {
   if (persist_exists(PERSIST_QUICK_LAUNCH)) {
     g_model.quick_launch = persist_read_int(PERSIST_QUICK_LAUNCH) % QUICK_COUNT;
   }
+  g_model.pet_home = persist_exists(PERSIST_PET_HOME) && persist_read_bool(PERSIST_PET_HOME);
   if (persist_exists(PERSIST_OPEN_SESSION)) {
     persist_read_string(PERSIST_OPEN_SESSION, g_model.open_session_id, SESSION_ID_LEN);
   }
@@ -24,6 +27,7 @@ void model_init(void) {
 
 void model_save_prefs(void) {
   persist_write_int(PERSIST_QUICK_LAUNCH, g_model.quick_launch);
+  persist_write_bool(PERSIST_PET_HOME, g_model.pet_home);
   if (g_model.open_session_id[0]) {
     persist_write_string(PERSIST_OPEN_SESSION, g_model.open_session_id);
   } else {

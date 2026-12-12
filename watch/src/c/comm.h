@@ -17,6 +17,8 @@ typedef struct {
   // Hermes asks before a step (State 0), or that question was settled elsewhere (State 1).
   void (*approval)(const char *session_id, const char *request_id, const char *title,
                    const char *text, uint8_t choices, bool closed);
+  // Watch options changed on the phone.
+  void (*config_changed)(void);
 } CommHandlers;
 
 void comm_init(CommHandlers handlers);
@@ -38,3 +40,5 @@ void comm_audio_pull(const char *message_id, uint32_t offset, uint32_t length);
 void comm_audio_stop(const char *message_id);
 void comm_approve(const char *session_id, const char *request_id, ApprovalChoice choice);
 uint32_t comm_inbox_size(void);
+void comm_pet_pull(uint8_t state);
+

@@ -6,6 +6,7 @@ Everything the watch app and its Android companion do today. For the Index plugi
 ## On the watch
 
 - **Home:** New session, Continue (the last session), Recent audio and Sessions, with the connection state at the top.
+- **Pet home screen (optional):** turn on *Watch → Home screen → Show my Hermes pet* in the companion and, if Hermes has a pet, the home screen shows it full screen, animating live as Hermes thinks, uses tools, waits for you, replies or fails. Up continues, Select starts a new session (or answers a waiting approval), Down opens Sessions, hold Down opens Recent audio. With no pet, or on Pebble Classic/Steel (aplite), the menu stays.
 - **Recent audio:** Hermes audio replies from every session, newest first, marked new until opened. Each opens as a reply card with Play, Reply and Open session, so incoming audio never needs hunting for.
 - **Sessions:** recent sessions with unread, Telegram, working and read-only labels; long-press to refresh. The last session is remembered across launches.
 - **Conversation:** a session opens as one scrolling conversation, your messages and Hermes' replies together, and a reply streams in as Hermes writes it. Select replies; hold Select for playback of the reply in focus, Newest and Refresh.

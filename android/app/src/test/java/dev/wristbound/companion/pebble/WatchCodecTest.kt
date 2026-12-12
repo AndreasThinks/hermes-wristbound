@@ -51,6 +51,36 @@ class WatchCodecTest {
     }
 
     @Test
+    fun petBothWays() {
+        val hello = WatchCodec.decode(
+            mapOf(Key.CMD to u8(1), Key.FLAGS to u8(Protocol.HelloFlag.PET or Protocol.HelloFlag.APPROVALS), Key.INDEX to u8(63),
+                Key.TOTAL to u8(4), Key.LENGTH to PebbleDictionaryItem.UInt16(6000.toUShort())),
+        ) as WatchCommand.Hello
+        assertEquals(dev.wristbound.companion.pet.PetDisplay(63, 4, 6000), hello.pet)
+        assertNull("aplite and older watchapps", (WatchCodec.decode(mapOf(Key.CMD to u8(1))) as WatchCommand.Hello).pet)
+        assertEquals(
+            WatchCommand.PetPull(dev.wristbound.companion.pet.PetState.WAVE),
+            WatchCodec.decode(mapOf(Key.CMD to u8(Protocol.Cmd.PET_PULL), Key.STATE to u8(4))),
+        )
+        assertNull(WatchCodec.decode(mapOf(Key.CMD to u8(Protocol.Cmd.PET_PULL), Key.STATE to u8(9))))
+
+        val pet = WatchCodec.pet(dev.wristbound.companion.pet.PetState.RUN, available = true, revision = "a1b2")
+        assertEquals(Protocol.Type.PET, (pet[Key.TYPE] as PebbleDictionaryItem.UInt8).value.toInt())
+        assertEquals(1, (pet[Key.STATE] as PebbleDictionaryItem.UInt8).value.toInt())
+        assertEquals(Protocol.PetFlag.AVAILABLE, (pet[Key.FLAGS] as PebbleDictionaryItem.UInt8).value.toInt())
+
+        val blob = ByteArray(2500) { it.toByte() }
+        val pieces = WatchCodec.petData(dev.wristbound.companion.pet.PetState.IDLE, blob, 1000)
+        assertEquals(3, pieces.size)
+        assertEquals(listOf(0u, 1000u, 2000u), pieces.map { (it[Key.OFFSET] as PebbleDictionaryItem.UInt32).value })
+        assertEquals(2500u, (pieces[2][Key.TOTAL] as PebbleDictionaryItem.UInt32).value)
+        assertEquals(500, (pieces[2][Key.DATA] as PebbleDictionaryItem.Bytes).value.size)
+
+        val config = WatchCodec.config(Protocol.QuickLaunch.HOME, petHome = true)
+        assertEquals(Protocol.ConfigFlag.PET_HOME, (config[Key.FLAGS] as PebbleDictionaryItem.UInt8).value.toInt())
+    }
+
+    @Test
     fun decodesSendAndRejectsBlank() {
         assertEquals(
             WatchCommand.Send("s1", "Yes"),
