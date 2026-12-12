@@ -41,6 +41,8 @@ void pet_redraw(void);
 bool pet_showing(void);
 // ...and is the top window.
 bool pet_on_top(void);
+// The pet is the home screen (chosen in the companion and Hermes has a pet), so no splash.
+bool pet_wanted(void);
 
 // For HELLO: the frame size this watch draws at half scale, bits per pixel, and the largest
 // animation it takes.

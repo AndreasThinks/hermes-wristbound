@@ -1889,6 +1889,11 @@ void ui_init(void) {
 #endif
     return;
   }
+#if defined(PET_ENABLED)
+  if (pet_wanted()) {
+    return; // the pet is the welcome
+  }
+#endif
   splash_show();
 }
 

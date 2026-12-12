@@ -520,6 +520,10 @@ bool pet_showing(void) {
   return s_window && window_stack_contains_window(s_window);
 }
 
+bool pet_wanted(void) {
+  return s_window && g_model.pet_home && s_available;
+}
+
 bool pet_on_top(void) {
   return s_window && window_stack_get_top_window() == s_window;
 }
