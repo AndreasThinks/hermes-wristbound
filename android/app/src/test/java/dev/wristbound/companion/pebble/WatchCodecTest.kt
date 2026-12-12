@@ -171,10 +171,31 @@ class WatchCodecTest {
         val keys = listOf(Key.CMD, Key.TYPE, Key.PROTO_VERSION, Key.TEXT_BUDGET, Key.SESSION_ID, Key.TITLE, Key.FLAGS,
             Key.INDEX, Key.TOTAL, Key.MESSAGE_ID, Key.ROLE, Key.TEXT, Key.STATE, Key.DETAIL, Key.FILTER, Key.ROUTE, Key.TIME, Key.DATA, Key.OFFSET, Key.LENGTH)
         // Gradle runs unit tests from the module directory (android/app).
-        val pkg = java.io.File("../../watch/package.json").readText()
-        val declared = Regex(""""messageKeys":\s*\[([^\]]*)]""").find(pkg)!!.groupValues[1]
-            .split(",").map { it.trim().trim('"') }.filter { it.isNotEmpty() }
-        assertEquals(order, declared)
+        // The Little world face uses the same keys (watchface/package.json).
+        for (path in listOf("../../watch/package.json", "../../watchface/package.json")) {
+            val pkg = java.io.File(path).readText()
+            val declared = Regex(""""messageKeys":\s*\[([^\]]*)]""").find(pkg)!!.groupValues[1]
+                .split(",").map { it.trim().trim('"') }.filter { it.isNotEmpty() }
+            assertEquals(path, order, declared)
+        }
         keys.forEachIndexed { i, k -> assertEquals(10000u + i.toUInt(), k) }
+    }
+
+    @Test
+    fun faceNews() {
+        val reply = FaceNews(title = "Garden", text = "Frost tonight.", audio = true)
+        val msg = WatchCodec.face(FaceNews.of(3, reply, null), fresh = true)
+        assertEquals(Protocol.Type.FACE, (msg[Key.TYPE] as PebbleDictionaryItem.UInt8).value.toInt())
+        assertEquals(3, (msg[Key.STATE] as PebbleDictionaryItem.UInt8).value.toInt())
+        assertEquals(Protocol.FaceFlag.AUDIO or Protocol.FaceFlag.FRESH, (msg[Key.FLAGS] as PebbleDictionaryItem.UInt8).value.toInt())
+        assertEquals("Frost tonight.", (msg[Key.TEXT] as PebbleDictionaryItem.Text).value)
+        // A waiting question outranks the reply; with nothing to say there is nothing fresh.
+        val asked = WatchCodec.face(FaceNews.of(0, reply, "Repo" to "Run the migrations?"), fresh = false)
+        assertEquals(Protocol.FaceFlag.APPROVAL, (asked[Key.FLAGS] as PebbleDictionaryItem.UInt8).value.toInt())
+        assertEquals("Run the migrations?", (asked[Key.TEXT] as PebbleDictionaryItem.Text).value)
+        assertEquals(0, (WatchCodec.face(FaceNews.of(0, null, null), fresh = true)[Key.FLAGS] as PebbleDictionaryItem.UInt8).value.toInt())
+        // The face keeps 160 bytes of text.
+        val long = WatchCodec.face(FaceNews(text = "x".repeat(400)), fresh = false)
+        assertEquals(true, Text.utf8Len((long[Key.TEXT] as PebbleDictionaryItem.Text).value) <= Protocol.FACE_TEXT_BUDGET)
     }
 }

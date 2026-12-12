@@ -7,15 +7,16 @@ import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.TransmissionResult
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
-/** Sends AppMessages to the Wristbound watchapp, one at a time, in order. */
-class WatchLink(context: Context) {
+/** Sends AppMessages to one Wristbound watch app ([uuid]: the watchapp or the face), one at a time, in order. */
+class WatchLink(context: Context, private val uuid: UUID = Protocol.WATCHAPP_UUID) {
     private val sender = DefaultPebbleSender(context.applicationContext)
     private val mutex = Mutex()
 
     /** Returns true when at least one watch acknowledged the message. */
     suspend fun send(data: PebbleDictionary): Boolean = mutex.withLock {
-        val results = runCatching { sender.sendDataToPebble(Protocol.WATCHAPP_UUID, data) }
+        val results = runCatching { sender.sendDataToPebble(uuid, data) }
             .onFailure { Log.w(TAG, "send failed", it) }
             .getOrNull()
         val ok = results?.values?.any { it == TransmissionResult.Success } == true
@@ -30,7 +31,7 @@ class WatchLink(context: Context) {
     }
 
     suspend fun startApp(): Boolean = runCatching {
-        sender.startAppOnTheWatch(Protocol.WATCHAPP_UUID)?.values?.any { it == TransmissionResult.Success } == true
+        sender.startAppOnTheWatch(uuid)?.values?.any { it == TransmissionResult.Success } == true
     }.getOrDefault(false)
 
     fun close() = sender.close()
