@@ -10,10 +10,10 @@ import kotlin.math.roundToInt
  * animations").
  *
  * Every frame is cropped to the box the pet uses across the whole sheet (so it stands still
- * between animations), shrunk to fit the watch's box with an area average, and snapped to
- * Pebble's 64 colours. Colour watches get up to 15 colours per animation, the most used kept and
- * the rest moved to the nearest; black becomes dark grey so the pet's outline shows on the
- * black screen. Black-and-white watches get the pet's outline and light parts in white, its
+ * between animations), shrunk to fit the watch's box with an area average, given a little more
+ * colour (Pebble's screen is paler than a phone's) and snapped to Pebble's 64 colours. Colour
+ * watches get up to 15 colours per animation, the most used kept and the rest moved to the
+ * nearest; black stays black, with a dark grey rim where it meets the black screen. Black-and-white watches get the pet's outline and light parts in white, its
  * darkest quarter in black. The watch draws every pixel doubled.
  *
  * An animation that comes out larger than the watch takes is redone with fewer colours, then
@@ -157,17 +157,25 @@ object PetFrames {
 
     /**
      * One animation's frames as palette indices (0 = see-through) and its palette (GColor8).
+     *
+     * Pebble's reflective screen shows colours paler than a phone does, and snapping each
+     * channel on its own turns soft colours grey, so colour is lifted first: near-greys become
+     * true greys (no coloured specks where shading was averaged) and the rest gain saturation.
+     * Each pixel then takes the nearest of Pebble's 64 colours by a perceptual distance. Black
+     * stays black, except on the pet's outer edge, where it draws dark grey so the shape still
+     * shows on the black screen.
      */
     fun quantise(frames: List<Small>, colours: Int, color: Boolean): Pair<IntArray, List<IntArray>> {
         if (!color) return blackAndWhite(frames)
-        // Snap to Pebble's colours; black would vanish into the screen, so it draws dark grey.
         val snapped = frames.map { f ->
+            fun solid(x: Int, y: Int) = x in 0 until f.w && y in 0 until f.h && (f.argb[y * f.w + x] ushr 24) >= ALPHA_SOLID
             IntArray(f.argb.size) { i ->
-                val p = f.argb[i]
-                if ((p ushr 24) < ALPHA_SOLID) -1 else {
-                    var c = gcolor(level((p shr 16) and 0xFF), level((p shr 8) and 0xFF), level(p and 0xFF))
-                    if (c == 0xC0) c = gcolor(1, 1, 1)
-                    c
+                val x = i % f.w
+                val y = i / f.w
+                if (!solid(x, y)) -1 else {
+                    val c = nearest(lift(f.argb[i]))
+                    val edge = !(solid(x - 1, y) && solid(x + 1, y) && solid(x, y - 1) && solid(x, y + 1))
+                    if (c == BLACK && edge) DARK_GREY else c
                 }
             }
         }
@@ -177,16 +185,48 @@ object PetFrames {
             .take(colours).map { it.key }
         val palette = intArrayOf(0) + kept.toIntArray()
         val index = HashMap<Int, Int>()
-        counts.keys.forEach { c -> index[c] = 1 + kept.indices.minBy { distance(c, kept[it]) } }
+        counts.keys.forEach { c -> index[c] = 1 + kept.indices.minBy { distance(rgbOf(c), rgbOf(kept[it])) } }
         val out = snapped.map { f -> IntArray(f.size) { i -> if (f[i] < 0) 0 else index.getValue(f[i]) } }
         return palette to out
     }
 
+    private val BLACK = gcolor(0, 0, 0)
+    private val DARK_GREY = gcolor(1, 1, 1)
+    private const val GREY_BELOW = 0.18f
+    private const val SATURATE = 1.5f
+
+    /** [p] as RGB with near-greys made grey and other colours more saturated. */
+    fun lift(p: Int): Int {
+        val r = (p shr 16) and 0xFF
+        val g = (p shr 8) and 0xFF
+        val b = p and 0xFF
+        val hi = max(r, max(g, b))
+        val lo = min(r, min(g, b))
+        if (hi == 0) return 0
+        val sat = (hi - lo).toFloat() / hi
+        val newSat = if (sat < GREY_BELOW) 0f else min(1f, sat * SATURATE)
+        // Keep hue and brightness (lighter reads paler on Pebble): each channel keeps its place
+        // between the brightest and grey.
+        fun ch(v: Int): Int = if (hi == lo) hi else (hi - (hi - v).toFloat() / (hi - lo) * newSat * hi).roundToInt().coerceIn(0, 255)
+        return (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+    }
+
+    private val PEBBLE = IntArray(64) { c -> ((c shr 4) * 85 shl 16) or (((c shr 2) and 3) * 85 shl 8) or ((c and 3) * 85) }
+
+    private fun rgbOf(gcolor: Int): Int = PEBBLE[gcolor and 0x3F]
+
+    /** The nearest of Pebble's 64 colours to RGB [p], as GColor8. */
+    fun nearest(p: Int): Int = 0xC0 or PEBBLE.indices.minBy { distance(p, PEBBLE[it]) }
+
+    /** "Redmean" colour distance between two RGB values: cheap, and close to how eyes judge it. */
     private fun distance(a: Int, b: Int): Int {
-        val dr = ((a shr 4) and 3) - ((b shr 4) and 3)
-        val dg = ((a shr 2) and 3) - ((b shr 2) and 3)
-        val db = (a and 3) - (b and 3)
-        return 3 * dr * dr + 4 * dg * dg + 2 * db * db
+        val ar = (a shr 16) and 0xFF
+        val br = (b shr 16) and 0xFF
+        val rm = (ar + br) / 2
+        val dr = ar - br
+        val dg = ((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)
+        val db = (a and 0xFF) - (b and 0xFF)
+        return (((512 + rm) * dr * dr) shr 8) + 4 * dg * dg + (((767 - rm) * db * db) shr 8)
     }
 
     /** White outline and light parts, the darkest quarter black (never above mid-dark). */

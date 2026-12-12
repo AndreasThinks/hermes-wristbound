@@ -18,9 +18,10 @@ class PetFramesTest {
             val x0 = col * PetFrames.CELL_W + 40 + row
             val y0 = row * PetFrames.CELL_H + 50
             for (y in y0 until y0 + 100) for (x in x0 until x0 + 80) {
-                // A black outline, so the "black shows as dark grey" rule is exercised.
-                val edge = y == y0 || y == y0 + 99 || x == x0 || x == x0 + 79
-                px[y * w + x] = if (edge) 0xFF000000.toInt() else color
+                // A black rim (dark grey on the watch) and a black stripe inside (stays black).
+                val edge = y < y0 + 4 || y >= y0 + 96 || x < x0 + 4 || x >= x0 + 76
+                val stripe = y in y0 + 40 until y0 + 52
+                px[y * w + x] = if (edge || stripe) 0xFF000000.toInt() else color
             }
         }
         return PetSheet(w, h, px)
@@ -48,6 +49,17 @@ class PetFramesTest {
     }
 
     @Test
+    fun liftsSoftColoursAndGreysTheNearGreys() {
+        // The owl's teal snapped channel by channel came out a muddy grey-green.
+        assertEquals(PetFrames.gcolor(0, 2, 1), PetFrames.nearest(PetFrames.lift(0x32C47C)))
+        // Shading that is almost grey becomes grey, not a coloured speck.
+        val g = PetFrames.lift(0x8A8090)
+        assertEquals((g shr 16) and 0xFF, g and 0xFF)
+        assertEquals(PetFrames.gcolor(0, 0, 0), PetFrames.nearest(PetFrames.lift(0x101010)))
+        assertEquals(PetFrames.gcolor(3, 3, 3), PetFrames.nearest(PetFrames.lift(0xFAFAFA)))
+    }
+
+    @Test
     fun findsRowsByHermesNames() {
         val s = sheet()
         assertEquals(0, PetFrames.rowFor(s, PetState.IDLE))
@@ -69,9 +81,9 @@ class PetFramesTest {
         assertEquals("tall pet fills the height", 63, blob.h)
         val palette = blob.palette()
         assertEquals(0, palette[0])
-        assertTrue("violet snapped to Pebble's", PetFrames.gcolor(2, 1, 3) in palette)
-        assertTrue("black drawn as dark grey", PetFrames.gcolor(1, 1, 1) in palette)
-        assertTrue("no pure black", PetFrames.gcolor(0, 0, 0) !in palette)
+        assertTrue("violet stays violet, a little richer", palette.any { it == PetFrames.gcolor(1, 0, 3) || it == PetFrames.gcolor(2, 0, 3) })
+        assertTrue("black rim drawn as dark grey", PetFrames.gcolor(1, 1, 1) in palette)
+        assertTrue("black inside stays black", PetFrames.gcolor(0, 0, 0) in palette)
         val f = blob.frame(0)
         assertTrue(f.any { it == 0 } || f.all { it != 0 })
         assertTrue(f.count { it != 0 } > f.size / 2)
