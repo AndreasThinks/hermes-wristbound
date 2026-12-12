@@ -12,6 +12,7 @@ import dev.wristbound.companion.hermes.HermesMessage
 import dev.wristbound.companion.hermes.HermesProtocolException
 import dev.wristbound.companion.hermes.HermesSession
 import dev.wristbound.companion.notify.Notifier
+import dev.wristbound.companion.pebble.FaceNews
 import dev.wristbound.companion.pebble.Protocol
 import dev.wristbound.companion.pebble.Text
 import dev.wristbound.companion.pebble.WatchCodec
@@ -69,6 +70,16 @@ class Wristbound private constructor(context: Context) {
         Log.e(TAG, "unhandled error in companion work", e)
     })
     private val watch = WatchLink(app)
+    /** The Little world watch face, while it is the face on the wrist (watchface/). */
+    private val face = WatchLink(app, Protocol.FACE_UUID)
+    @Volatile var faceOpen = false
+    /** How the face draws the pet; null when it cannot. */
+    @Volatile private var faceDisplay: PetDisplay? = null
+    @Volatile private var faceChunk = 900
+    @Volatile private var facePetSent: Triple<PetState, Boolean, String>? = null
+    /** The latest reply or failure, for the face; a waiting question outranks it. */
+    @Volatile private var faceLatest: FaceNews? = null
+    @Volatile private var faceSent: FaceNews? = null
     val notifier = Notifier(app)
     private val playback = PlaybackController(app) { id, s, detail -> onPlaybackState(id, s, detail) }
 
@@ -578,6 +589,8 @@ class Wristbound private constructor(context: Context) {
     private suspend fun problem(sessionId: String?, title: String, s: Protocol.Submit, detail: String) {
         submitState(sessionId, s, detail)
         if (!watchOpen) notifier.problem(title, detail)
+        faceLatest = FaceNews(title = title, text = detail, failed = true)
+        pushFace(fresh = true)
     }
 
     private suspend fun submitState(sessionId: String?, s: Protocol.Submit, detail: String) {
@@ -593,9 +606,9 @@ class Wristbound private constructor(context: Context) {
     private suspend fun showApproval(open: OpenApproval) {
         mood.waiting(approvals.isNotEmpty())
         pushPet()
+        pushFace(fresh = true)
         val r = open.request
-        val text = listOf(r.description, r.command).filter { it.isNotBlank() }.distinct().joinToString("\n")
-            .ifBlank { "Hermes wants to go ahead" }
+        val text = approvalText(open)
         if (watchOpen && watchApproves &&
             watch.send(WatchCodec.approval(open.sessionId, r.id, open.title, Text.forWatch(text), r.wristChoices, closed = false, textBudget))
         ) {
@@ -603,6 +616,12 @@ class Wristbound private constructor(context: Context) {
             return
         }
         notifier.approval(open.sessionId, r.id, open.title, Text.forWatch(text), r.wristChoices)
+    }
+
+    private fun approvalText(open: OpenApproval): String {
+        val r = open.request
+        return listOf(r.description, r.command).filter { it.isNotBlank() }.distinct().joinToString("\n")
+            .ifBlank { "Hermes wants to go ahead" }
     }
 
     /** The user's answer, from the watch or a notification action. False if Hermes no longer waits. */
@@ -616,6 +635,7 @@ class Wristbound private constructor(context: Context) {
         }
         val open = approvals.remove(requestId) ?: return false
         notifier.clearApproval(requestId)
+        pushFace()
         val sent = open.answer(choice)
         submitState(open.sessionId, Protocol.Submit.WORKING, if (!sent) "Could not answer; check the desktop" else if (choice == "deny") "Denied" else "Approved")
         return sent
@@ -626,6 +646,7 @@ class Wristbound private constructor(context: Context) {
         val open = approvals.remove(requestId) ?: return
         mood.waiting(approvals.isNotEmpty())
         pushPet()
+        pushFace()
         notifier.clearApproval(requestId)
         if (watchOpen && watchApproves) {
             watch.send(WatchCodec.approval(open.sessionId, requestId, open.title, "", emptyList(), closed = true, textBudget))
@@ -671,7 +692,17 @@ class Wristbound private constructor(context: Context) {
      * or a notification was posted. A watch that does not acknowledge is treated as closed, so
      * a missed close event cannot swallow alerts, and the phone notification is used instead.
      */
-    private suspend fun deliverAlert(alert: ReplyAlert): Boolean = ReplyDelivery(
+    private suspend fun deliverAlert(alert: ReplyAlert): Boolean {
+        if (!alert.silent) {
+            // The face shows it too, after Pebble's own notification: a letter in the mailbox.
+            val text = if (settings.privatePreviews) "New reply" else Text.forWatch(alert.text)
+            faceLatest = FaceNews(title = alert.title, text = text, audio = alert.hasAudio)
+            pushFace(fresh = true)
+        }
+        return deliverReply(alert)
+    }
+
+    private suspend fun deliverReply(alert: ReplyAlert): Boolean = ReplyDelivery(
         watchOpen = { watchOpen },
         sendWatch = { reply ->
             val acknowledged = sendReplyToWatch(reply.sessionId, reply.messageId, reply.text, reply.hasAudio)
@@ -785,9 +816,15 @@ class Wristbound private constructor(context: Context) {
         }
     }
 
-    /** Ask Hermes for the active pet, then tell the watch. Only while it shows the pet home. */
+    /** The watchapp shows the pet home screen. */
+    private fun petHome() = watchOpen && petDisplay != null && settings.petHome
+
+    /** The Little world face is on the wrist and can draw the pet. */
+    private fun petFace() = faceOpen && faceDisplay != null
+
+    /** Ask Hermes for the active pet, then tell the watch. Only while the pet home or the face shows it. */
     private suspend fun refreshPet() {
-        if (!watchOpen || petDisplay == null || !settings.petHome) return
+        if (!petHome() && !petFace()) return
         val api = api() ?: return
         if (pets.refresh(api)) petSent = null
         pushPet()
@@ -795,7 +832,7 @@ class Wristbound private constructor(context: Context) {
 
     /** Tell an open watch what the pet is doing, when that changed. */
     private suspend fun pushPet() {
-        if (!watchOpen || petDisplay == null || !settings.petHome) return
+        if (!petHome() && !petFace()) return
         val p = pets.pet
         val available = p != null && !pets.none
         val now = Triple(mood.state(), available, if (available) pets.revisionTag() else "")
@@ -809,19 +846,67 @@ class Wristbound private constructor(context: Context) {
                 }
             }
         }
-        if (now == petSent) return
-        if (watch.send(WatchCodec.pet(now.first, now.second, now.third))) petSent = now
+        if (petHome() && now != petSent && watch.send(WatchCodec.pet(now.first, now.second, now.third))) petSent = now
+        if (petFace() && now != facePetSent && face.send(WatchCodec.pet(now.first, now.second, now.third))) facePetSent = now
     }
 
     /** The watch wants one animation: made from the pet sheet for this watch, sent in pieces. */
-    private suspend fun sendPetAnimation(state: PetState) {
-        val display = petDisplay ?: return
+    private suspend fun sendPetAnimation(state: PetState, toFace: Boolean = false) {
+        val display = (if (toFace) faceDisplay else petDisplay) ?: return
         val blob = pets.animation(state, display) ?: return
         if (blob.size > display.maxBytes) {
             Log.w(TAG, "pet animation $state is ${blob.size} bytes, more than the watch takes")
             return
         }
-        watch.sendAll(WatchCodec.petData(state, blob, textBudget))
+        if (toFace) face.sendAll(WatchCodec.petData(state, blob, faceChunk))
+        else watch.sendAll(WatchCodec.petData(state, blob, textBudget))
+    }
+
+    // -- the Little world watch face --------------------------------------------------------------
+
+    fun onFaceOpened() {
+        faceOpen = true // its HELLO follows
+    }
+
+    fun onFaceClosed() {
+        faceOpen = false
+        faceSent = null
+        facePetSent = null
+    }
+
+    /** The face asks only for what it shows: everything at HELLO, then pet animations. */
+    suspend fun onFaceCommand(cmd: WatchCommand) {
+        faceOpen = true
+        when (cmd) {
+            is WatchCommand.Hello -> {
+                faceDisplay = cmd.pet
+                faceChunk = cmd.textBudget.coerceIn(64, 4000)
+                facePetSent = null
+                faceSent = null
+                pushFace()
+                if (cmd.pet != null) refreshPet()
+            }
+            is WatchCommand.PetPull -> sendPetAnimation(cmd.state, toFace = true)
+            else -> Log.d(TAG, "the face sent $cmd; ignored")
+        }
+    }
+
+    /** Chats with replies not yet opened, as the watchapp's session list would mark them. */
+    private fun faceUnread(): Int {
+        val sessions = if (sessionsById.isEmpty()) state.loadSessions()?.sessions.orEmpty() else SessionMapper.visibleSessions(
+            sessionsById.values.toList(), settings.showMessaging, state.lastSeen(), state.readOnly(), activeTurns.keys,
+            settings.allowMessagingReplies, settings.showAutomation,
+        )
+        return sessions.count { it.flags and Protocol.SessionFlag.UNREAD != 0 }
+    }
+
+    /** Tell an open face what to show; [fresh] when something just happened (it flies in as a letter). */
+    private suspend fun pushFace(fresh: Boolean = false) {
+        if (!faceOpen) return
+        val question = approvals.values.lastOrNull()?.let { it.title to Text.forWatch(approvalText(it)) }
+        val news = FaceNews.of(faceUnread(), faceLatest, question)
+        if (!fresh && news == faceSent) return
+        if (face.send(WatchCodec.face(news, fresh))) faceSent = news
     }
 
     /** A watch option changed in the companion app: tell an open watchapp now. */
@@ -939,6 +1024,7 @@ class Wristbound private constructor(context: Context) {
             pushSessions()
             state.openSessionId?.let { open -> if (open in moved) pushMessages(open) }
         }
+        pushFace()
     }
 
     /** The follow-up checks while a reply waits for its voice; at most one runs. */

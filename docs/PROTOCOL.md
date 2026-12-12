@@ -71,6 +71,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 | 14 | APPROVAL | SessionId, MessageId (Hermes' request id), Title (session), Text (what Hermes wants to do, ≤ 480 bytes), Flags (the answers offered, as bits 1 << choice; deny is always offered), State (0 open, 1 closed: answered elsewhere, timed out, or the turn ended). Sent only to a watch whose HELLO set Flags 1; otherwise the phone posts a notification with the answers as actions. |
 | 15 | PET | State (pet state), Flags (1: a pet is available), Title (revision tag of the pet's sprite sheet; the watch drops cached animations when it changes). Sent after HELLO to a watch that set HELLO flag 2, and whenever the state, the pet or its availability changes. |
 | 16 | PET_DATA | Index (pet state), Offset, Total (whole animation size in bytes), Data. One chunk of an animation, in order, answering PET_PULL. |
+| 17 | FACE | Watch face only (see below): State (chats with unread replies), Flags (1 a question waits, 2 audio, 4 failed, 8 fresh), Title (session), Text (≤ 160 bytes). |
 
 Session flags: 1 unread, 2 Telegram origin, 4 Hermes refused to continue it (for example a Kanban worker transcript), 8 Hermes is working. Message flags: 1 truncated (rest on phone), 2 Hermes generated audio for this reply, 4 pending, 8 requested (REPLY only), 16 open (REPLY only).
 
@@ -98,3 +99,13 @@ The phone converts each state's row of the sheet to the watch's box and bits, an
 ```
 
 Each RLE byte is `(run − 1) << 4 | index`, index 0 transparent, rows left to right, top to bottom. The watch draws it straight into the framebuffer at 2x. If a blob would pass the watch's Length, the phone uses fewer colours (15, 8, 4), then fewer frames, then a smaller box. The watch keeps the current and idle animations and drops the rest when memory is short; it animates for 30 s after a change, then rests on one frame and stirs every 8 s.
+
+## Watch face (Little world)
+
+`watchface/` is a separate Pebble app (a watch face, UUID `5be1235e-41d9-40e2-8697-d5f9b32c4f34`) that shows the pet in a small pixel landscape. It uses the same message keys and a small part of this protocol; the companion tells the two apps apart by UUID and keeps separate state for each.
+
+- Face → phone: HELLO with Flags 2 and the pet's Index, Total and Length as above, and TextBudget as the largest PET_DATA chunk its inbox takes; PET_PULL as above. Nothing else: a face has no buttons to send commands with. It sends HELLO when it starts and again when the phone reconnects.
+- Phone → face: PET and PET_DATA as for the watchapp (frames are made for the face's own box: 28 on 144 × 168 screens, 30 on Round, 40 on Time 2, 46 on Round 2), and FACE.
+- FACE carries what the face shows besides the pet: the unread count (sessions the watchapp's list would mark unread) and one piece of news. A question Hermes is waiting on outranks the latest reply. *Fresh* (flag 8) means it just happened, and the face delivers a reply as a letter into the mailbox, then shows it as a note for 8 s; the snapshot sent after HELLO is never fresh. With private previews on, a reply's text is "New reply". The face keeps the last FACE across restarts.
+- The phone sends FACE after HELLO, when an alert is delivered, when a turn fails, when an approval opens or closes, and after each check for replies if anything changed. These follow the alerts the phone already makes; with background checking off, the face hears only what turns started from the watch produce.
+- The face animates the pet for about 3 s after each PET state change and after a wrist flick (one jump first), then rests on one frame. It never vibrates: Pebble's own notification from the phone already did.

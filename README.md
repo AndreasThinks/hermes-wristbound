@@ -86,6 +86,7 @@ Every part shares one look, **Phosphor**: black glass, **green `#00FFAA`** for a
 
 ```bash
 cd watch && pebble build                                   # watch app, all seven Pebble platforms
+cd watchface && pebble build                               # Little world watch face
 cd android && ./gradlew testDebugUnitTest assembleDebug    # Android companion (JDK 21, SDK 37)
 cd pebble-plugin && node --test test/*.test.js && pebble build   # Index plugin
 cd hermes-plugin && pip install pytest fastapi httpx && python -m pytest tests   # voice plugin
@@ -96,6 +97,7 @@ CI runs all four on every pull request and attaches the `.pbw` files and the deb
 | Path | What's there |
 |------|--------------|
 | `watch/` | Pebble watch app (C): `ui.c`, `comm.c`, `model.c`, `theme.c` (Phosphor), `tools/fake_phone.py` |
+| `watchface/` | Little world, the pet watch face (C): `scene.c` (landscape, time, mailbox, notes), `pet.c`, `tools/fake_phone.py` |
 | `android/` | Android companion (Kotlin): `hermes/` sign-in and gateway, `core/` turns and alerts, `pebble/` watch link, `playback/`, `sync/`, `notify/`, `ui/` |
 | `pebble-plugin/` | Index plugin (JavaScript) |
 | `hermes-plugin/wristbound-voice/` | Voice plugin (Python) |

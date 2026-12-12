@@ -10,6 +10,8 @@ import java.util.UUID
  */
 object Protocol {
     val WATCHAPP_UUID: UUID = UUID.fromString("094c587f-8bd7-4377-aa6b-ff55eb724b27")
+    /** The Little world watch face (watchface/): same keys, a few of the same messages, plus FACE. */
+    val FACE_UUID: UUID = UUID.fromString("5be1235e-41d9-40e2-8697-d5f9b32c4f34")
     const val VERSION = 6
 
     object Key {
@@ -79,7 +81,24 @@ object Protocol {
         const val PET = 15
         /** One piece of a pet animation: INDEX (PetState), OFFSET, TOTAL (animation bytes), DATA. */
         const val PET_DATA = 16
+        /** Watch face only: STATE (unread chats), FLAGS ([FaceFlag]), TITLE (session), TEXT (the news). */
+        const val FACE = 17
     }
+
+    /** FACE Flags. */
+    object FaceFlag {
+        /** TEXT is a question Hermes is waiting on. */
+        const val APPROVAL = 1
+        /** The reply carries Hermes audio. */
+        const val AUDIO = 2
+        /** A turn failed; TEXT says how. */
+        const val FAILED = 4
+        /** It just happened: the face delivers it as a letter. Absent from the snapshot after HELLO. */
+        const val FRESH = 8
+    }
+
+    /** The face keeps this much of a FACE message's text (watchface/src/c/face.h NEWS_TEXT). */
+    const val FACE_TEXT_BUDGET = 160
 
     /** HELLO Flags: what the watchapp can do. */
     object HelloFlag {

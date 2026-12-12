@@ -262,6 +262,22 @@ object WatchCodec {
         }
     }
 
+    /** What the Little world face shows: the unread count and the latest news, [fresh] when it just happened. */
+    fun face(news: FaceNews, fresh: Boolean): PebbleDictionary {
+        var flags = 0
+        if (news.approval) flags = flags or Protocol.FaceFlag.APPROVAL
+        if (news.audio) flags = flags or Protocol.FaceFlag.AUDIO
+        if (news.failed) flags = flags or Protocol.FaceFlag.FAILED
+        if (fresh && news.text.isNotEmpty()) flags = flags or Protocol.FaceFlag.FRESH
+        return mapOf(
+            Key.TYPE to u8(Protocol.Type.FACE),
+            Key.STATE to u8(news.unread),
+            Key.FLAGS to u8(flags),
+            Key.TITLE to text(news.title, Protocol.TITLE_BUDGET),
+            Key.TEXT to text(news.text, Protocol.FACE_TEXT_BUDGET),
+        )
+    }
+
     /** The watch keeps the revision in 24 bytes (watch/src/c/pet.c). */
     const val PET_REVISION_BUDGET = 23
 

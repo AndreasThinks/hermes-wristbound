@@ -1,0 +1,73 @@
+{
+  "name": "hermes-wristbound-face",
+  "author": "Hermes Wristbound",
+  "version": "0.1.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Wristbound Little World",
+    "uuid": "5be1235e-41d9-40e2-8697-d5f9b32c4f34",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "capabilities": [],
+    "messageKeys": [
+      "Cmd",
+      "Type",
+      "ProtoVersion",
+      "TextBudget",
+      "SessionId",
+      "Title",
+      "Flags",
+      "Index",
+      "Total",
+      "MessageId",
+      "Role",
+      "Text",
+      "State",
+      "Detail",
+      "Filter",
+      "Route",
+      "Time",
+      "Data",
+      "Offset",
+      "Length"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "font",
+          "name": "FONT_PIXEL_8",
+          "file": "fonts/Silkscreen-Regular.ttf",
+          "characterRegex": "[ -~]"
+        }
+      ]
+    },
+    "companionApp": {
+      "android": {
+        "url": "https://github.com/AndreasThinks/hermes-wristbound",
+        "apps": [
+          {
+            "package": "dev.wristbound.companion"
+          },
+          {
+            "package": "dev.wristbound.companion.debug"
+          }
+        ]
+      }
+    }
+  }
+}
