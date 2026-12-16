@@ -43,6 +43,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -114,6 +115,8 @@ class Wristbound private constructor(context: Context) {
     @Volatile private var petDisplay: PetDisplay? = null
     @Volatile private var petSent: Triple<PetState, Boolean, String>? = null
     private var petTimer: Job? = null
+    /** The animation being sent to the watch, piece by piece. */
+    private var petTransfer: Job? = null
 
     /** Hermes' change broadcasts, so replies are found within seconds rather than at the next check. */
     private val listener = ChangeListener(
@@ -268,7 +271,15 @@ class Wristbound private constructor(context: Context) {
             is WatchCommand.AudioPull -> watchStream.pull(cmd.messageId, cmd.offset, cmd.length)
             is WatchCommand.AudioStop -> watchStream.stop(cmd.messageId)
             is WatchCommand.Approve -> answerApproval(cmd.requestId, cmd.choice)
-            is WatchCommand.PetPull -> sendPetAnimation(cmd.state)
+            is WatchCommand.PetPull -> {
+                // The watch asks again only once it has given up on the last pull: stop that one, or
+                // two copies would share (and keep filling) the Bluetooth link.
+                val job = synchronized(this) {
+                    petTransfer?.cancel()
+                    scope.launch { sendPetAnimation(cmd.state) }.also { petTransfer = it }
+                }
+                job.join()
+            }
             is WatchCommand.OpenReply -> {
                 state.markHeard(cmd.messageId)
                 sendReplyToWatch(cmd.sessionId, cmd.messageId, requested = true)
@@ -821,7 +832,10 @@ class Wristbound private constructor(context: Context) {
             Log.w(TAG, "pet animation $state is ${blob.size} bytes, more than the watch takes")
             return
         }
-        watch.sendAll(WatchCodec.petData(state, blob, textBudget))
+        for (page in WatchCodec.petData(state, blob, textBudget)) {
+            currentCoroutineContext().ensureActive()
+            if (!watch.send(page)) return
+        }
     }
 
     /** A watch option changed in the companion app: tell an open watchapp now. */
