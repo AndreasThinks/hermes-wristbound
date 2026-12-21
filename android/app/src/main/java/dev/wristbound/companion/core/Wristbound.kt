@@ -82,7 +82,7 @@ class Wristbound private constructor(context: Context) {
     private class OpenApproval(val sessionId: String, val title: String, val request: ApprovalRequest, val answer: (String) -> Boolean)
     private val approvals = ConcurrentHashMap<String, OpenApproval>()
     /** A reply "Open in Wristbound" asked for, shown once the watchapp says hello. */
-    private class PendingOpen(val sessionId: String, val messageId: String, val fallbackText: String?, val at: Long)
+    private class PendingOpen(val sessionId: String, val messageId: String, val fallbackText: String?, val at: Long, val play: Boolean)
     @Volatile private var pendingReply: PendingOpen? = null
     @Volatile private var helloSeen: CompletableDeferred<Unit>? = null
     private val launchMutex = Mutex()
@@ -244,7 +244,7 @@ class Wristbound private constructor(context: Context) {
                 pendingReply?.let { open ->
                     pendingReply = null
                     if (System.currentTimeMillis() - open.at < PENDING_OPEN_MS) {
-                        sendReplyToWatch(open.sessionId, open.messageId, open.fallbackText, open = true)
+                        sendReplyToWatch(open.sessionId, open.messageId, open.fallbackText, open = true, play = open.play)
                     }
                 }
                 pushSessions(cachedFirst = true)
@@ -692,7 +692,7 @@ class Wristbound private constructor(context: Context) {
     /** Show one reply as a card on the watch. True when the watch acknowledged it. */
     private suspend fun sendReplyToWatch(
         sessionId: String, messageId: String, fallbackText: String? = null, hasAudio: Boolean? = null,
-        requested: Boolean = false, open: Boolean = false,
+        requested: Boolean = false, open: Boolean = false, play: Boolean = false,
     ): Boolean {
         val reply = replyFor(sessionId, messageId)
         val text = reply?.text ?: fallbackText?.let(Text::forWatch) ?: return false
@@ -701,6 +701,7 @@ class Wristbound private constructor(context: Context) {
         var flags = if (audio) Protocol.MessageFlag.HAS_AUDIO else 0
         if (requested) flags = flags or Protocol.MessageFlag.REQUESTED
         if (open) flags = flags or Protocol.MessageFlag.OPEN
+        if (open && play && audio) flags = flags or Protocol.MessageFlag.PLAY
         return watch.send(WatchCodec.reply(sessionId, title, WatchMessage(messageId, Protocol.Role.ASSISTANT, flags, text), textBudget))
     }
 
@@ -712,8 +713,25 @@ class Wristbound private constructor(context: Context) {
     suspend fun openReplyOnWatch(sessionId: String, messageId: String, fallbackText: String? = null) {
         state.openSessionId = sessionId
         if (watchOpen && sendReplyToWatch(sessionId, messageId, fallbackText, open = true)) return
-        pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis())
+        pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis(), play = false)
         if (!watch.startApp()) Log.w(TAG, "could not start the watchapp for Open in Wristbound")
+    }
+
+    /**
+     * Notification action "Play on watch", usually pressed on the Pebble itself: open the watchapp at
+     * this reply and play it there. The watch picks the route: its own speaker where it has one,
+     * otherwise the phone's headphones. If the watchapp cannot be started, the phone plays it on
+     * headphones as before.
+     */
+    suspend fun playReplyOnWatch(sessionId: String, messageId: String, fallbackText: String? = null) {
+        state.openSessionId = sessionId
+        if (watchOpen && sendReplyToWatch(sessionId, messageId, fallbackText, open = true, play = true)) return
+        pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis(), play = true)
+        if (!watch.startApp()) {
+            Log.w(TAG, "could not start the watchapp for Play on watch; playing on the phone")
+            pendingReply = null
+            play(sessionId, messageId, speaker = false)
+        }
     }
 
     /**

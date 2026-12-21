@@ -1216,7 +1216,8 @@ static void prv_open_conv_with(const char *session_id, const char *message_id, c
   prv_open_conv(false);
   strncpy(s_conv_target, message_id, MESSAGE_ID_LEN - 1);
   // Shown at once; the history replaces it when it arrives.
-  model_set_message(0, message_id, ROLE_ASSISTANT, flags & ~(MESSAGE_FLAG_REQUESTED | MESSAGE_FLAG_OPEN), text);
+  model_set_message(0, message_id, ROLE_ASSISTANT,
+                    flags & ~(MESSAGE_FLAG_REQUESTED | MESSAGE_FLAG_OPEN | MESSAGE_FLAG_PLAY), text);
   prv_conv_layout();
 }
 
@@ -1801,7 +1802,17 @@ void ui_reply_received(const char *session_id, const char *message_id,
     s_launched_for_alert = false;
 #endif
     if (!(prv_conv_on_top() && strcmp(session_id, g_model.open_session_id) == 0)) {
-      prv_open_conv_with(session_id, message_id, title[0] ? title : "Hermes", flags, text);
+      prv_open_conv_with(session_id, message_id, title[0] ? title : "Hermes",
+                         flags & ~MESSAGE_FLAG_PLAY, text);
+    }
+    if ((flags & MESSAGE_FLAG_PLAY) && (flags & MESSAGE_FLAG_HAS_AUDIO)) {
+      // "Play on watch" on the notification: on the watch's own speaker where there is one,
+      // otherwise on the phone's headphones (the phone speaker stays an explicit choice).
+      if (wspk_supported()) {
+        wspk_play(session_id, message_id);
+      } else {
+        prv_play(session_id, message_id, ROUTE_HEADPHONES);
+      }
     }
     return;
   }
