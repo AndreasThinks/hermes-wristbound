@@ -41,7 +41,7 @@ data class ReplyNotice(val key: String, val title: String, val body: String, val
                 if (canReply) add(Action(ACTION_REPLY, "Reply", textInput = true))
                 add(Action(ACTION_OPEN_ON_WATCH, "Open in Wristbound"))
                 if (audio) {
-                    add(Action(ACTION_PLAY, "Play audio"))
+                    add(Action(ACTION_PLAY, "Play on watch"))
                     add(Action(ACTION_PLAY_SPEAKER, "Play on phone speaker"))
                 }
             }

@@ -9,7 +9,7 @@ class ReplyNoticeTest {
         assertEquals("Wristbound · Weather", n.title)
         assertEquals("Audio reply available\nSunny", n.body)
         assertEquals("Wristbound", n.sender)
-        assertEquals(listOf("Reply", "Open in Wristbound", "Play audio", "Play on phone speaker"), n.actions.map { it.label })
+        assertEquals(listOf("Reply", "Open in Wristbound", "Play on watch", "Play on phone speaker"), n.actions.map { it.label })
         assertTrue(n.actions.all { !it.showsUserInterface })
         assertEquals(listOf(true, false, false, false), n.actions.map { it.textInput })
     }
@@ -19,7 +19,7 @@ class ReplyNoticeTest {
         assertEquals("Wristbound", hidden.title)
         assertEquals("Audio reply available", hidden.body)
         assertEquals("Wristbound", hidden.sender)
-        assertEquals(listOf("Reply", "Open in Wristbound", "Play audio", "Play on phone speaker"), hidden.actions.map { it.label })
+        assertEquals(listOf("Reply", "Open in Wristbound", "Play on watch", "Play on phone speaker"), hidden.actions.map { it.label })
     }
 
     @Test fun textOnlyPreviewDoesNotAdvertiseAudioOrOfferPlayback() {
@@ -63,7 +63,7 @@ class ReplyNoticeTest {
 
     @Test fun replyIsLeftOutWhereHermesWouldRefuseIt() {
         val n = ReplyNotice.create("s", "m", "Telegram chat", "Hello", false, true, canReply = false)
-        assertEquals(listOf("Open in Wristbound", "Play audio", "Play on phone speaker"), n.actions.map { it.label })
+        assertEquals(listOf("Open in Wristbound", "Play on watch", "Play on phone speaker"), n.actions.map { it.label })
         assertTrue(n.actions.none { it.textInput })
     }
 

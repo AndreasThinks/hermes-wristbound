@@ -718,7 +718,7 @@ class Wristbound private constructor(context: Context) {
     }
 
     /**
-     * Notification action "Play audio", usually pressed on the Pebble itself: open the watchapp at
+     * Notification action "Play on watch", usually pressed on the Pebble itself: open the watchapp at
      * this reply and play it there. The watch picks the route: its own speaker where it has one,
      * otherwise the phone's headphones. If the watchapp cannot be started, the phone plays it on
      * headphones as before.
@@ -728,7 +728,7 @@ class Wristbound private constructor(context: Context) {
         if (watchOpen && sendReplyToWatch(sessionId, messageId, fallbackText, open = true, play = true)) return
         pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis(), play = true)
         if (!watch.startApp()) {
-            Log.w(TAG, "could not start the watchapp for Play audio; playing on the phone")
+            Log.w(TAG, "could not start the watchapp for Play on watch; playing on the phone")
             pendingReply = null
             play(sessionId, messageId, speaker = false)
         }

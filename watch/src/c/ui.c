@@ -1806,7 +1806,7 @@ void ui_reply_received(const char *session_id, const char *message_id,
                          flags & ~MESSAGE_FLAG_PLAY, text);
     }
     if ((flags & MESSAGE_FLAG_PLAY) && (flags & MESSAGE_FLAG_HAS_AUDIO)) {
-      // "Play audio" on the notification: on the watch's own speaker where there is one,
+      // "Play on watch" on the notification: on the watch's own speaker where there is one,
       // otherwise on the phone's headphones (the phone speaker stays an explicit choice).
       if (wspk_supported()) {
         wspk_play(session_id, message_id);
