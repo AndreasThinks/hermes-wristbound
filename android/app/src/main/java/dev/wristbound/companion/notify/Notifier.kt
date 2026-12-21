@@ -90,9 +90,10 @@ class Notifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(openApp())
         for (item in notice.actions) {
-            // Open in Wristbound carries the reply text, for when the companion has been
-            // restarted since and Hermes cannot be reached to fetch it again.
-            val fallback = if (item.action == ReplyNotice.ACTION_OPEN_ON_WATCH && !private) text.take(FALLBACK_CHARS) else null
+            // Open in Wristbound and Play audio carry the reply text (both open the watchapp), for
+            // when the companion has been restarted since and Hermes cannot be reached to fetch it again.
+            val opensWatch = item.action == ReplyNotice.ACTION_OPEN_ON_WATCH || item.action == ReplyNotice.ACTION_PLAY
+            val fallback = if (opensWatch && !private) text.take(FALLBACK_CHARS) else null
             val b = NotificationCompat.Action.Builder(0, item.label, action(item.action, sessionId, messageId, fallback = fallback, mutable = item.textInput))
                 .setShowsUserInterface(item.showsUserInterface)
             if (item.textInput) {

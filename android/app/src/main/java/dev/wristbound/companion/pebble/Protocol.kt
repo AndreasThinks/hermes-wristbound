@@ -159,6 +159,8 @@ object Protocol {
         const val REQUESTED = 8
         /** A REPLY the user asked to open ("Open in Wristbound"): open its conversation at once. */
         const val OPEN = 16
+        /** With [OPEN]: the user pressed "Play audio" on the notification, so play it on the watch too. */
+        const val PLAY = 32
     }
 
     /** Watch speaker PCM formats (the SDK's SpeakerPcmFormat). */
