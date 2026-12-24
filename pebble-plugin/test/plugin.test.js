@@ -524,6 +524,182 @@ test('a declined prompt cancels its arm', async () => {
 });
 
 
+// --- Watch face item and quick actions ---
+
+const APPROVAL = { kind: 'approval', prompt_id: 'ap-1', execution_generation: 4, choices: ['once', 'deny', 'session'],
+  command: 'rm -rf build\n  && make', description: 'Delete the build folder', created_at: 1_799_999_990 };
+const live = (...rows) => ({ 'session.active_list': () => ({ sessions: rows.map(([id, status]) => ({ id, status, title: id })) }) });
+const holding = (prompts) => ({
+  'session.resume': (p) => ({ session_id: p.session_id, running: true, prompts: prompts[p.session_id] || [] }),
+});
+const MESSAGES = 'GET /api/sessions/s-groceries/messages';
+const answers = (f) => f.socketLog.filter((x) => x.method === 'approval.respond').map((x) => x.params);
+
+test('hermes/watch gives unread count, state and the start of the latest reply', async () => {
+  const rows = [
+    { id: 's-cron', title: 'Nightly', source: 'cron', unread: true },
+    { id: 's-groceries', title: 'Groceries', source: 'telegram', unread: true },
+    { id: 's-repo', title: 'Repo', source: 'cli', unread: false },
+    { id: 's-hidden', title: 'Hidden', source: 'gui', hidden: true, unread: true },
+  ];
+  const long = '## Done\n\n**All** the [shopping](https://x.example) is `sorted` MEDIA:/a.ogg ' + 'and more words '.repeat(20);
+  const f = fixture({
+    routes: { 'GET /api/sessions': () => json({ sessions: rows }), [MESSAGES]: () => json({ messages: [{ id: 1, role: 'assistant', content: long }] }) },
+    gateway: live(['s-repo', 'idle'], ['s-groceries', 'working']),
+  });
+  await f.signIn();
+  const out = await f.service.source({ category: 'hermes', item: 'watch' });
+  assert.equal(out.instances.length, 1);
+  const p = out.instances[0].properties;
+  assert.deepEqual(p.unread, { numericValue: { value: 1, min: 0 }, shortText: { text: '1' }, longText: { text: '1 unread' } });
+  assert.equal(p.state.shortText.text, 'Working');
+  assert.match(p.reply.longText.text, /^Done All the shopping is sorted and more .*\.\.\.$/);
+  assert.ok(p.reply.longText.text.length <= 100);
+});
+
+test('hermes/watch: waiting outranks working, and no live chats is idle', async () => {
+  for (const [rows, short, long] of [
+    [[['a', 'working'], ['b', 'waiting']], 'Waiting', 'Waiting on you'],
+    [[['a', 'starting']], 'Working', 'Working'],
+    [[], 'Idle', 'Idle'],
+  ]) {
+    const f = fixture({ gateway: live(...rows) });
+    await f.signIn();
+    const p = (await f.service.source({ category: 'hermes', item: 'watch', properties: ['state'] })).instances[0].properties;
+    assert.deepEqual(p.state, { shortText: { text: short }, longText: { text: long } });
+    assert.ok(!f.calls.some((c) => c.key === MESSAGES), 'the reply is not fetched when not asked for');
+  }
+});
+
+test('hermes/watch leaves out what Hermes cannot answer and keeps the rest', async () => {
+  const f = fixture({
+    routes: { [MESSAGES]: () => json({ messages: [{ id: 1, role: 'assistant', content: 'Hi' }] }) },
+    gateway: { ready: 'hang' }, timeouts: { ready: 30, call: 30, submit: 30, read: 30 },
+  });
+  await f.signIn();
+  const p = (await f.service.source({ category: 'hermes', item: 'watch' })).instances[0].properties;
+  assert.deepEqual(Object.keys(p).sort(), ['name', 'reply']); // no gateway: no state; no read marks: no count
+});
+
+test('hermes/approvals lists what is waiting, oldest first, without answering it', async () => {
+  const f = fixture({ gateway: {
+    ...live(['s-repo', 'waiting'], ['s-groceries', 'waiting'], ['s-old', 'working']),
+    ...holding({ 's-repo': [{ ...APPROVAL, prompt_id: 'ap-2', created_at: 1_799_999_995 }], 's-groceries': [APPROVAL, { kind: 'clarify', prompt_id: 'q', question: '?' }] }),
+  } });
+  await f.signIn();
+  const out = await f.service.source({ category: 'hermes', item: 'approvals' });
+  assert.deepEqual(out.instances.map((i) => [i.instanceId, i.properties.name.shortText.text]), [['ap-1', 'Groceries'], ['ap-2', 'Repo cleanup']]);
+  assert.equal(out.instances[0].properties.command.longText.text, 'rm -rf build && make');
+  assert.equal(out.instances[0].properties.asked.timestamp.value, 1_799_999_990);
+  assert.deepEqual(f.socketLog.filter((x) => x.method === 'session.resume').map((x) => x.params),
+    ['s-repo', 's-groceries'].map((session_id) => ({ session_id, omit_messages: true })));
+  assert.equal(answers(f).length, 0);
+});
+
+test('a tap on a shown approval answers exactly that one, once', async () => {
+  const f = fixture({ gateway: { ...live(['s-repo', 'waiting']), ...holding({ 's-repo': [APPROVAL, { ...APPROVAL, prompt_id: 'ap-2' }] }),
+    'approval.respond': () => ({ status: 'resolved' }) } });
+  await f.signIn();
+  const out = await f.service.action({ action: 'approve', args: { instanceId: 'ap-2' } });
+  assert.match(out.text, /^Approved once: rm -rf build/);
+  assert.deepEqual(out.refreshed, ['hermes/approvals', 'hermes/watch']);
+  assert.deepEqual(answers(f), [{ session_id: 's-repo', execution_generation: 4, prompt_id: 'ap-2', choice: 'once' }]);
+  assert.match((await f.service.action({ action: 'approve', args: { instanceId: 'gone' } })).text, /already answered or has expired/);
+  assert.equal(answers(f).length, 1);
+});
+
+test('a bare Approve never answers an approval the watch has not shown', async () => {
+  let prompts = [APPROVAL];
+  const f = fixture({ gateway: { ...live(['s-repo', 'waiting']),
+    'session.resume': (p) => ({ session_id: p.session_id, prompts }),
+    'approval.respond': (p) => { prompts = prompts.filter((x) => x.prompt_id !== p.prompt_id); return { status: 'resolved' }; } } });
+  await f.signIn();
+  const press = (action) => f.service.action({ action, args: {} });
+  assert.match((await press('approve')).text, /^Check first: rm -rf build && make\. Approve again/);
+  f.clock.now += 1000;
+  assert.match((await press('approve')).text, /^Check first/, 'a double tap is not a confirmation');
+  f.clock.now += 1500;
+  assert.match((await press('approve')).text, /^Approved once/);
+  // The next one arrives and is read by the watch: a stray second tap must not take it.
+  prompts = [{ ...APPROVAL, prompt_id: 'ap-2', command: 'git push' }];
+  await f.service.source({ category: 'hermes', item: 'approvals' });
+  assert.match((await press('approve')).text, /^Check first: git push/);
+  // Answering a different one by id leaves the one on show where it was.
+  prompts.push({ ...APPROVAL, prompt_id: 'ap-3', command: 'ls', created_at: 1_799_999_999 });
+  await f.service.action({ action: 'deny', args: { instanceId: 'ap-3' } });
+  f.clock.now += 3000;
+  assert.equal((await press('deny')).text, 'Denied: git push');
+  assert.deepEqual(answers(f).map((p) => [p.prompt_id, p.choice]), [['ap-1', 'once'], ['ap-3', 'deny'], ['ap-2', 'deny']]);
+  assert.equal((await press('approve')).text, 'Hermes is waiting for an answer, not an approval. Reply in Hermes.');
+});
+
+test('approving a batch of scheduled jobs names every job; denying names none', async () => {
+  const f = fixture({ gateway: { ...live(['s-repo', 'waiting']), ...holding({ 's-repo': [{ ...APPROVAL, jobs: [{ index: 1 }, { index: 2 }] }] }),
+    'approval.respond': () => ({ status: 'resolved' }) } });
+  await f.signIn();
+  await f.service.action({ action: 'approve', args: { instanceId: 'ap-1' } });
+  await f.service.action({ action: 'deny', args: { instanceId: 'ap-1' } });
+  assert.deepEqual(answers(f).map((p) => p.include), [[1, 2], undefined]);
+});
+
+test('approval failures say whether anything was answered', async () => {
+  const run = async (gateway) => {
+    const f = fixture({ gateway: { ...live(['s-repo', 'waiting']), ...holding({ 's-repo': [APPROVAL] }), ...gateway } });
+    await f.signIn();
+    return f.service.action({ action: 'approve', args: { instanceId: 'ap-1' } }).then(() => assert.fail(), (e) => e.message);
+  };
+  assert.match(await run({ 'approval.respond': () => 'hang' }), /did not confirm the answer; check Hermes/);
+  assert.match(await run({ 'approval.respond': () => ({ error: { code: 4009, message: 'stale_generation' } }) }), /did not take the answer \(stale_generation\)/);
+  assert.match(await run({ 'session.active_list': () => 'hang' }), /; nothing was answered$/);
+  assert.match(await run({ sessionAuthority: false }), /too old to answer approvals/);
+});
+
+test('an older gateway is never resumed just to look for approvals', async () => {
+  const f = fixture({ gateway: { ...live(['s-repo', 'waiting']), sessionAuthority: false } });
+  await f.signIn();
+  await assert.rejects(f.service.source({ category: 'hermes', item: 'approvals' }), /too old/);
+  assert.equal(f.socketLog.filter((x) => x.method === 'session.resume').length, 0);
+});
+
+test('continue_last_chat picks up the latest chat whatever the destination, and ignores a double tap', async () => {
+  const f = fixture({});
+  await f.signIn(); // destination: new
+  const submits = () => f.socketLog.filter((x) => x.method === 'prompt.submit').map((x) => [x.params.session_id, x.params.text]);
+  assert.match((await f.service.action({ action: 'continue_last_chat' })).text, /^Sent to "Groceries"/);
+  assert.match((await f.service.action({ action: 'continue_last_chat', args: {} })).text, /^Already asked/);
+  assert.deepEqual(submits(), [['rt-s-groceries', 'Continue.']]);
+  await f.service.action({ action: 'continue_last_chat', args: { message: 'Add milk' } });
+  f.clock.now += 16000;
+  await f.service.action({ action: 'continue_last_chat', args: {} });
+  assert.deepEqual(submits().slice(1), [['rt-s-groceries', 'Add milk'], ['rt-s-groceries', 'Continue.']]);
+  assert.equal(JSON.parse(f.local.get('hermes.settings.v1')).ongoingSessionId, undefined);
+});
+
+test('continue_last_chat can be pressed again when it was certainly not sent, but not when unsure', async () => {
+  for (const [gateway, retry] of [[{ 'session.resume': () => 'hang' }, true], [{ 'prompt.submit': () => 'hang' }, false]]) {
+    const f = fixture({ gateway });
+    await f.signIn();
+    await assert.rejects(f.service.action({ action: 'continue_last_chat' }));
+    const again = f.service.action({ action: 'continue_last_chat' });
+    if (retry) await assert.rejects(again, /not sent/);
+    else assert.match((await again).text, /^Already asked/);
+  }
+});
+
+test('button actions take no required arguments, and every handled source and action is declared', () => {
+  const { plugin } = require('../package.json').pebble;
+  const action = (name) => plugin.actions.find((a) => a.name === name);
+  for (const name of ['approve', 'deny', 'continue_last_chat']) assert.equal(action(name).parameters.required, undefined, name);
+  // Watch apps offer the first action bound to a reading as its default tap: that must not be Approve.
+  assert.equal(plugin.actions.find((a) => (a.targets || []).includes('hermes/approvals')).name, 'deny');
+  assert.equal(action('approve').requiresConfirmation, true);
+  for (const name of ['approve', 'deny']) assert.deepEqual(action(name).callerPermissions, ['AnswerApprovals']);
+  for (const item of ['watch', 'approvals']) {
+    assert.deepEqual(plugin.sources.find((s) => s.items.includes(item)).callerPermissions, ['ReadHermes']);
+  }
+});
+
+
 for (const timerMode of ['missing', 'blocked']) {
   test(`the script registers every handler with ${timerMode} timer globals`, async () => {
     const vm = require('node:vm');

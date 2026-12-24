@@ -42,10 +42,16 @@ def _resolve(host, *args, **kwargs):
     return _getaddrinfo('127.0.0.1' if host == HOST else host, *args, **kwargs)
 socket.getaddrinfo = _resolve
 
-STATE = {'submits': [], 'logins': [], 'bad_params': [], 'socket_closed': 0, 'bearer': []}
+STATE = {'submits': [], 'logins': [], 'bad_params': [], 'socket_closed': 0, 'bearer': [], 'answers': []}
+# What the scripted Hermes is holding a turn for: its approval prompts by session.
+APPROVALS = {'s-repo': [
+    {'kind': 'approval', 'prompt_id': 'ap-1', 'execution_generation': 3, 'choices': ['once', 'deny'],
+     'command': 'rm -rf build', 'description': 'Delete the build folder', 'created_at': 1.8e9},
+    {'kind': 'approval', 'prompt_id': 'ap-2', 'execution_generation': 3, 'choices': ['once', 'deny'],
+     'command': 'git push', 'description': 'Push to origin', 'created_at': 1.8e9 + 5}]}
 SESSIONS = [
-    {'id': 's-groceries', 'title': 'Groceries', 'source': 'telegram', 'is_active': True, 'last_active': 1.8e9},
-    {'id': 's-repo', 'title': 'Repo cleanup', 'source': 'cli', 'is_active': False, 'last_active': 1.79e9},
+    {'id': 's-groceries', 'title': 'Groceries', 'source': 'telegram', 'is_active': True, 'last_active': 1.8e9, 'unread': True},
+    {'id': 's-repo', 'title': 'Repo cleanup', 'source': 'cli', 'is_active': False, 'last_active': 1.79e9, 'unread': False},
 ]
 
 
@@ -108,7 +114,21 @@ def gateway(environ, query):
                 STATE['bad_params'].append(sorted(extra))
                 ws.send(json.dumps({'jsonrpc': '2.0', 'id': frame['id'], 'error': {'code': -32602, 'message': 'Invalid params'}}))
                 continue
-            result = {'session_id': 'rt-' + params['session_id'], 'running': False}
+            result = {'session_id': 'rt-' + params['session_id'], 'running': False,
+                      'prompts': APPROVALS.get(params['session_id'], [])}
+        elif method == 'session.active_list':
+            assert not params, params
+            result = {'sessions': [{'id': s['id'], 'title': s['title'],
+                                    'status': 'waiting' if APPROVALS.get(s['id']) else 'idle'} for s in SESSIONS]}
+        elif method == 'approval.respond':
+            # CanonicalApprovalParams, extra="forbid"; `include` only goes with a batch of jobs.
+            assert set(params) == {'session_id', 'execution_generation', 'prompt_id', 'choice'}, params
+            sid = params['session_id'].removeprefix('rt-')
+            held = [p for p in APPROVALS.get(sid, []) if p['prompt_id'] == params['prompt_id']]
+            if held:
+                APPROVALS[sid].remove(held[0])
+                STATE['answers'].append([params['prompt_id'], params['choice']])
+            result = {'status': 'resolved' if held else 'already_resolved', 'prompt_id': params['prompt_id']}
         elif method == 'prompt.submit':
             allowed = {'session_id', 'text', 'queued', 'submission_id'}
             assert set(params) == allowed, params
@@ -120,6 +140,11 @@ def gateway(environ, query):
         ws.send(json.dumps({'jsonrpc': '2.0', 'id': frame['id'], 'result': result}))
         if method == 'prompt.submit':
             ws.send(json.dumps({'jsonrpc': '2.0', 'method': 'event', 'params': {'type': 'message.start', 'session_id': 'rt-new', 'payload': {}}}))
+
+
+def glance(envelope):
+    shown = envelope['instances'][0]['properties']
+    return (shown['state']['shortText']['text'], shown['unread']['numericValue']['value'], shown['reply']['longText']['text'])
 
 
 def main(pbw_path):
@@ -177,10 +202,18 @@ def main(pbw_path):
         results['continue_second'] = plugin.invoke('send_to_agent', {'message': 'Second follow-up'})
         config({'type': 'destination', 'destination': 'latest'})
         results['latest_before'] = plugin.invoke('send_to_agent', {'message': 'Latest before desktop change'})
-        SESSIONS.insert(0, {'id': 's-desktop', 'title': 'Desktop chat', 'source': 'webui'})
+        SESSIONS.insert(0, {'id': 's-desktop', 'title': 'Desktop chat', 'source': 'webui', 'unread': False})
         results['latest_after'] = plugin.invoke('send_to_agent', {'message': 'Latest after desktop change'})
         results['unknown_chat'] = plugin.invoke('send_to_agent', {'message': 'x', 'chat_id': 'zzz'})
         results['read_latest'] = plugin.invoke('read_latest_reply', {'chat_id': 'Repo cleanup'})
+        results['continue_last'] = plugin.invoke('continue_last_chat', {})
+        results['watch'] = plugin.read('hermes', 'watch', None, None)
+        results['approve_unseen'] = plugin.invoke('approve', {})
+        results['approvals'] = plugin.read('hermes', 'approvals', None, None)
+        results['deny_second'] = plugin.invoke('deny', {'instanceId': 'ap-2'})
+        gevent.sleep(2.1)
+        results['approve_seen'] = plugin.invoke('approve', {})
+        results['watch_after'] = plugin.read('hermes', 'watch', None, None)
         gevent.sleep(0.5)
         results['hermes_saw'] = {'logins': STATE['logins'], 'bad_params': STATE['bad_params'], 'submits': STATE['submits'],
                                  'sockets_closed_by_plugin': STATE['socket_closed'], 'bearer_tokens': sorted(set(STATE['bearer']))}
@@ -190,7 +223,13 @@ def main(pbw_path):
     tls.cleanup()
     ok = (results['connect'].get('signedIn') and [p['session_id'] for p in STATE['submits']] ==
           ['rt-s-new-1', 'rt-s-new-1', 'rt-s-new-2', 'rt-s-groceries', 'rt-s-new-2',
-           'rt-s-groceries', 'rt-s-desktop']
+           'rt-s-groceries', 'rt-s-desktop', 'rt-s-desktop']
+          and STATE['submits'][-1]['text'] == 'Continue.'
+          and glance(results['watch']) == ('Waiting', 1, 'All tidy.')
+          and glance(results['watch_after']) == ('Idle', 1, 'All tidy.')
+          and results['approve_unseen'].get('text', '').startswith('Check first: rm -rf build')
+          and [i['instanceId'] for i in results['approvals']['instances']] == ['ap-1', 'ap-2']
+          and STATE['answers'] == [['ap-2', 'deny'], ['ap-1', 'once']]
           and STATE['submits'][2]['text'] == 'Fresh capture' and results['send_new'].get('ok')
           and 'session token' in results['password_off'].get('error', '')
           and 'did not accept that token' in results['bad_token'].get('error', '')
