@@ -25,7 +25,8 @@
 #define BOX 63
 #endif
 #define SCALE 2
-// 128 KB watches have room for every animation at 16 colours; 64 KB ones keep one or two.
+// Animations stay while the heap has room to spare (so a pet flicking between two states does not
+// fetch them again each time); the least recently shown go first. 64 KB watches keep one or two.
 #if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
 #define MAX_BYTES 16000
 #define HEAP_RESERVE 20000
@@ -39,7 +40,12 @@
 // and then. A busy pet keeps moving while you look.
 #define LIVELY_MS 30000
 #define STIR_MS 8000
-#define PULL_TIMEOUT_MS 12000
+// A pull is given up on (and asked again) only when nothing of it has arrived for this long: a
+// big animation over a slow Bluetooth link can take longer than this in all.
+#define PULL_STALL_MS 10000
+// Then at most this many tries per animation, until the pet changes or the screen comes back:
+// endless retries would keep the Bluetooth link busy and hold up everything else.
+#define PULL_TRIES 3
 
 #define TOP 18 // under the labels (rectangular screens)
 #define RAIL PBL_IF_ROUND_ELSE(0, 14)
@@ -48,6 +54,7 @@ typedef struct {
   uint8_t *data;
   uint32_t total;
   uint32_t received;
+  uint32_t used; // when it was last wanted, to pick what to let go
 } Anim;
 
 static Window *s_home;
@@ -64,6 +71,7 @@ static bool s_available;
 static bool s_heard;
 static char s_revision[24];
 static int s_pulling = -1;
+static uint8_t s_tries[PET_STATE_COUNT];
 static int s_frame;
 static int s_drawn = PET_IDLE; // the animation on screen (the wanted one may still be on its way)
 static uint32_t s_lively_until;
@@ -76,6 +84,12 @@ static uint32_t prv_now(void) {
   uint16_t ms;
   time_ms(&s, &ms);
   return (uint32_t)s * 1000 + ms;
+}
+
+// Milliseconds from now until `t` (negative once past). The clock in ms wraps every 49 days and
+// the watch's time can be set back, so compare by difference, never by size.
+static int32_t prv_until(uint32_t t) {
+  return (int32_t)(t - prv_now());
 }
 
 uint8_t pet_box(void) { return BOX; }
@@ -93,6 +107,9 @@ static bool prv_ready(int state) {
 static void prv_free(int state) {
   free(s_anims[state].data);
   s_anims[state] = (Anim) { 0 };
+  if (state == s_drawn && s_layer) {
+    layer_mark_dirty(s_layer);
+  }
 }
 
 static void prv_free_all(void) {
@@ -107,21 +124,40 @@ static int prv_frames(int state) {
 
 static void prv_want(void);
 
-static void prv_pull_timeout(void *ctx) {
+static void prv_pull_stalled(void *ctx) {
   s_pull_timer = NULL;
-  s_pulling = -1; // lost on the way: ask again
+  if (s_pulling >= 0) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "pet: animation %d stalled", s_pulling);
+    prv_free(s_pulling); // half an animation is no use
+  }
+  s_pulling = -1;
   prv_want();
 }
 
-static void prv_pull(int state) {
-  if (!s_heard || !s_available || prv_ready(state) || s_pulling >= 0) {
-    return;
+// (Re)start the wait for the pulled animation's next piece.
+static void prv_pull_alive(void) {
+  if (s_pull_timer) {
+    app_timer_reschedule(s_pull_timer, PULL_STALL_MS);
+  } else {
+    s_pull_timer = app_timer_register(PULL_STALL_MS, prv_pull_stalled, NULL);
   }
-  s_pulling = state;
+}
+
+static void prv_pull_done(void) {
+  s_pulling = -1;
   if (s_pull_timer) {
     app_timer_cancel(s_pull_timer);
+    s_pull_timer = NULL;
   }
-  s_pull_timer = app_timer_register(PULL_TIMEOUT_MS, prv_pull_timeout, NULL);
+}
+
+static void prv_pull(int state) {
+  if (!s_heard || !s_available || prv_ready(state) || s_pulling >= 0 || s_tries[state] >= PULL_TRIES) {
+    return;
+  }
+  s_tries[state]++;
+  s_pulling = state;
+  prv_pull_alive();
   comm_pet_pull((uint8_t)state);
 }
 
@@ -137,15 +173,33 @@ static void prv_want(void) {
   }
 }
 
-// Keep only what fits: the wanted animation and idle, and idle only with room to spare.
-static void prv_trim(void) {
+// Let go of one animation to make room, never the wanted one, the one arriving, or `keep`:
+// the least recently wanted first, then idle, and the one on screen last. False if none is left.
+static bool prv_evict_one(int keep) {
+  int victim = -1;
+  int best = 0;
   for (int i = 0; i < PET_STATE_COUNT; i++) {
-    if (i != (int)s_state && i != PET_IDLE && i != s_pulling) {
-      prv_free(i);
+    if (!s_anims[i].data || i == (int)s_state || i == s_pulling || i == keep) {
+      continue;
+    }
+    // Lower goes first: plain ones by age, then idle, then what is on screen.
+    int rank = (i == s_drawn) ? 2 : (i == PET_IDLE) ? 1 : 0;
+    int32_t age = -prv_until(s_anims[i].used);
+    if (victim < 0 || rank < best || (rank == best && age > -prv_until(s_anims[victim].used))) {
+      victim = i;
+      best = rank;
     }
   }
-  if (s_state != PET_IDLE && heap_bytes_free() < HEAP_RESERVE / 2) {
-    prv_free(PET_IDLE);
+  if (victim < 0) {
+    return false;
+  }
+  prv_free(victim);
+  return true;
+}
+
+// Keep what fits: let animations go while the heap is short of `room` bytes to spare.
+static void prv_trim(uint32_t room) {
+  while (heap_bytes_free() < room && prv_evict_one(-1)) {
   }
 }
 
@@ -166,16 +220,18 @@ static void prv_schedule(void) {
   if (frames <= 1) {
     return;
   }
-  uint32_t now = prv_now();
-  bool moving = s_drawn != PET_IDLE || now < s_lively_until || s_frame != 0;
+  bool moving = s_drawn != PET_IDLE || prv_until(s_lively_until) > 0 || s_frame != 0;
   if (moving) {
     s_timer = app_timer_register(LOOP_MS / frames, prv_tick, NULL);
   } else {
-    // Resting on the first frame: stir again in a while.
-    if (s_next_stir <= now) {
-      s_next_stir = now + STIR_MS;
+    // Resting on the first frame: stir again in a while (never longer than STIR_MS from now,
+    // whatever the clock did meanwhile).
+    int32_t wait = prv_until(s_next_stir);
+    if (wait <= 0 || wait > STIR_MS) {
+      wait = STIR_MS;
+      s_next_stir = prv_now() + STIR_MS;
     }
-    s_timer = app_timer_register(s_next_stir - now, prv_tick, NULL);
+    s_timer = app_timer_register((uint32_t)wait, prv_tick, NULL);
   }
 }
 
@@ -200,6 +256,9 @@ static void prv_lively(void) {
 // Show the wanted animation if it is here, else idle, else whatever is on screen.
 static void prv_pick(void) {
   int pick = prv_ready(s_state) ? (int)s_state : prv_ready(PET_IDLE) ? PET_IDLE : -1;
+  if (pick >= 0) {
+    s_anims[pick].used = prv_now();
+  }
   if (pick >= 0 && pick != s_drawn) {
     s_drawn = pick;
     s_frame = 0;
@@ -477,6 +536,8 @@ static void prv_unload(Window *window) {
 }
 
 static void prv_appear(Window *window) {
+  // Back on screen: animations that failed earlier get another chance.
+  memset(s_tries, 0, sizeof(s_tries));
   prv_lively();
   prv_want();
   prv_pick();
@@ -555,8 +616,9 @@ void pet_on_state(uint8_t state, uint8_t flags, const char *revision) {
   s_heard = true;
   if (strcmp(revision, s_revision) != 0) {
     // Another pet, or the same one redrawn: the frames held are stale.
+    prv_pull_done();
     prv_free_all();
-    s_pulling = -1;
+    memset(s_tries, 0, sizeof(s_tries));
     strncpy(s_revision, revision, sizeof(s_revision) - 1);
   }
   if (available != s_available) {
@@ -569,7 +631,7 @@ void pet_on_state(uint8_t state, uint8_t flags, const char *revision) {
     s_lively_until = prv_now() + LIVELY_MS;
   }
   pet_sync();
-  prv_trim();
+  prv_trim(HEAP_RESERVE);
   prv_want();
   prv_pick();
 }
@@ -580,33 +642,45 @@ void pet_on_data(uint8_t state, uint32_t offset, uint32_t total, const uint8_t *
   }
   Anim *a = &s_anims[state];
   if (offset == 0) {
+    if (prv_ready(state) && state != s_pulling) {
+      return; // a late copy of one already here (an earlier pull that was given up on)
+    }
     prv_free(state);
-    prv_trim();
+    // Room for it with some to spare, letting older animations go; if the heap is in pieces,
+    // let more go until it fits.
+    prv_trim(total + HEAP_RESERVE / 2);
     a->data = malloc(total);
+    while (!a->data && prv_evict_one(state)) {
+      a->data = malloc(total);
+    }
     if (!a->data) {
       APP_LOG(APP_LOG_LEVEL_WARNING, "pet: no room for %lu bytes", (unsigned long)total);
-      s_pulling = -1;
+      if (s_pulling == (int)state) {
+        prv_pull_done();
+        s_tries[state] = PULL_TRIES; // asking again would only fail again
+      }
       return;
     }
     a->total = total;
+    a->used = prv_now();
   }
   if (!a->data || a->total != total || offset != a->received || offset + length > total) {
-    return; // out of step: dropped, asked for again later
+    return; // out of step: dropped, asked for again once the pull stalls
   }
   memcpy(a->data + offset, data, length);
   a->received += length;
+  if (s_pulling == (int)state) {
+    prv_pull_alive();
+  }
   if (a->received == a->total) {
-    if (s_pulling == state) {
-      s_pulling = -1;
-      if (s_pull_timer) {
-        app_timer_cancel(s_pull_timer);
-        s_pull_timer = NULL;
-      }
+    if (s_pulling == (int)state) {
+      prv_pull_done();
     }
-    if (!prv_ready(state)) {
+    if (prv_ready(state)) {
+      s_tries[state] = 0;
+    } else {
       prv_free(state);
     }
-    prv_trim();
     prv_pick();
     prv_want();
   }

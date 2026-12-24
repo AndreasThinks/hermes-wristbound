@@ -12,6 +12,7 @@ It speaks the AppMessage protocol from docs/PROTOCOL.md with canned data: no Her
     python3 tools/fake_phone.py basalt approve &      # a sent message makes Hermes ask before a command
     python3 tools/fake_phone.py basalt sessions=20 slow=5 &  # 20 sessions; the newest moves up after 5 s
     python3 tools/fake_phone.py basalt pet=DIR &      # pet home screen, animations from DIR (see below)
+    python3 tools/fake_phone.py basalt pet=DIR petslow=1.5 &  # ...over a slow link
     pebble emu-button click select --emulator basalt
     pebble screenshot --emulator basalt
 
@@ -21,7 +22,9 @@ pet=DIR turns the pet home screen on. DIR holds animations as the companion make
 per watch kind (<box>-<bits>, from HELLO) with <state>.bin in each: the Android unit test
 PetExportTest writes them (PET_SHEET=sheet.png PET_OUT=DIR ./gradlew testDebugUnitTest --tests
 '*PetExportTest*'). The pet's state is read from /tmp/pet_state (a number 0-6) and sent when it
-changes, so `echo 1 > /tmp/pet_state` makes it run.
+changes, so `echo 1 > /tmp/pet_state` makes it run. petslow=SECONDS waits that long before each
+1000-byte piece, like a slow Bluetooth link (each pull is answered in full, as before the phone
+stopped superseded transfers).
 """
 import json
 import math
@@ -68,7 +71,7 @@ AUDIO = [
 TONE = bytes(int(100 * math.sin(2 * math.pi * 440 * i / 8000)) & 0xFF for i in range(8000 * 4))
 
 
-def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None, many=0, slow=0):
+def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None, many=0, slow=0, pet_slow=0.0):
     with open(os.path.join(tempfile.gettempdir(), "pb-emulator.json")) as state_file:
         state = json.load(state_file)[platform]
     port = next(iter(state.values()))["pypkjs"]["port"]
@@ -205,6 +208,7 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False, pe
         with open(path, "rb") as f:
             blob = f.read()
         for off in range(0, len(blob), 1000):
+            time.sleep(pet_slow)  # petslow=SECONDS: a slow Bluetooth link
             send({"Type": 16, "Index": state, "Offset": off, "Total": len(blob), "Data": blob[off:off + 1000]})
 
     def on_message(tid, app, data):
@@ -278,4 +282,5 @@ if __name__ == "__main__":
     quick = next((int(f.split("=")[1]) for f in flags if f.startswith("quick=")), 0)
     main(sys.argv[1] if len(sys.argv) > 1 else "basalt", "headphones" in flags, "alert" in flags, quick,
          "approve" in flags, "textalert" in flags, next((f.split("=", 1)[1] for f in flags if f.startswith("pet=")), None),
-         *(next((int(f.split("=")[1]) for f in flags if f.startswith(name)), 0) for name in ("sessions=", "slow=")))
+         *(next((int(f.split("=")[1]) for f in flags if f.startswith(name)), 0) for name in ("sessions=", "slow=")),
+         pet_slow=float(next((f.split("=", 1)[1] for f in flags if f.startswith("petslow=")), 0)))
