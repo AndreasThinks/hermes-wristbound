@@ -101,6 +101,9 @@ static void prv_pump(void) {
         dict_write_uint8(iter, MESSAGE_KEY_Total, pet_bits());
         dict_write_uint16(iter, MESSAGE_KEY_Length, pet_max_bytes());
 #endif
+#if defined(SESSION_LIST_ENABLED)
+        flags |= HELLO_FLAG_SESSION_LIST;
+#endif
         dict_write_uint8(iter, MESSAGE_KEY_Flags, flags);
       }
       if (p->session_id[0]) {
@@ -239,10 +242,29 @@ static void prv_handle_session(DictionaryIterator *iter) {
     g_model.session_count = index + 1;
     g_model.sessions_loading = index + 1 < total;
   }
+  g_model.sessions_dirty = !g_model.sessions_loading;
   if (s_handlers.sessions_changed) {
     s_handlers.sessions_changed();
   }
 }
+
+#if defined(SESSION_LIST_ENABLED)
+static void prv_handle_session_list(DictionaryIterator *iter) {
+  int total = prv_int(iter, MESSAGE_KEY_Total, 0);
+  Tuple *data = dict_find(iter, MESSAGE_KEY_Data);
+  if (total == 0) {
+    g_model.session_count = 0;
+    g_model.sessions_loading = false;
+    g_model.sessions_dirty = true;
+  } else if (!data || data->type != TUPLE_BYTE_ARRAY ||
+             !model_add_session_page(prv_int(iter, MESSAGE_KEY_Index, 0), total, data->value->data, data->length)) {
+    return;
+  }
+  if (s_handlers.sessions_changed) {
+    s_handlers.sessions_changed();
+  }
+}
+#endif
 
 static void prv_handle_audio(DictionaryIterator *iter) {
   int index = prv_int(iter, MESSAGE_KEY_Index, 0);
@@ -302,6 +324,11 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
     case TYPE_SESSION:
       prv_handle_session(iter);
       break;
+#if defined(SESSION_LIST_ENABLED)
+    case TYPE_SESSION_LIST:
+      prv_handle_session_list(iter);
+      break;
+#endif
     case TYPE_MESSAGE:
       prv_handle_message(iter);
       break;

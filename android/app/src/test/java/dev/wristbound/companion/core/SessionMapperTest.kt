@@ -27,20 +27,20 @@ class SessionMapperTest {
     }
 
     @Test
-    fun messagingAndAutomationSessionsAreFilteredAndPinnedComeFirst() {
+    fun messagingAndAutomationSessionsAreFilteredAndPinnedKeepTheirPlaceInTime() {
         val mixed = listOf(
             HermesSession("cron", source = "cron", title = "Digest", last_active = 60.0),
             HermesSession("dc", source = "discord", title = "Discord", last_active = 55.0),
             HermesSession("kb", source = "kanban", title = "Worker", last_active = 50.0),
             HermesSession("desk", source = "desktop", title = "Desk", last_active = 40.0),
-            HermesSession("pin", source = "cli", title = "Pinned", last_active = 5.0, pinned = true),
+            HermesSession("pin", source = "cli", title = "Pinned", last_active = 45.0, pinned = true),
         )
         fun ids(messaging: Boolean, automation: Boolean) = SessionMapper.visibleSessions(
             mixed, messaging, emptyMap(), emptySet(), emptySet(), includeAutomation = automation,
         ).map { it.id }
-        assertEquals(listOf("pin", "dc", "desk"), ids(messaging = true, automation = false))
+        assertEquals(listOf("dc", "pin", "desk"), ids(messaging = true, automation = false))
         assertEquals(listOf("pin", "desk"), ids(messaging = false, automation = false))
-        assertEquals(listOf("pin", "cron", "dc", "kb", "desk"), ids(messaging = true, automation = true))
+        assertEquals(listOf("cron", "dc", "kb", "pin", "desk"), ids(messaging = true, automation = true))
     }
 
     @Test
