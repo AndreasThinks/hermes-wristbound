@@ -67,6 +67,14 @@ class ReplyNoticeTest {
         assertTrue(n.actions.none { it.textInput })
     }
 
+    @Test fun headphonesComeFirstAmongPlaybackWhileConnected() {
+        val n = ReplyNotice.create("s", "m", "Chat", "Hello", false, true, headphones = true)
+        assertEquals(listOf("Reply", "Open in Wristbound", "Play on headphones", "Play on watch", "Play on phone speaker"),
+            n.actions.map { it.label })
+        assertEquals(listOf("Reply", "Open in Wristbound"),
+            ReplyNotice.create("s", "m", "Chat", "Hello", false, false, headphones = true).actions.map { it.label })
+    }
+
     @Test fun keyForMatchesTheNotificationTag() {
         assertEquals(ReplyNotice.create("s", "m", "", "", false, false).key, ReplyNotice.keyFor("s", "m"))
     }

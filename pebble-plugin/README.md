@@ -38,11 +38,36 @@ Turn on **Reply with voice** in Settings and Hermes answers each message you dic
 
 If Ringbearer or another webhook handles the same gesture, use only one delivery route for an actionable request. A connection loss or a Hermes that stops answering after submission can leave delivery uncertain. Check Hermes before repeating; the plugin does not automatically resend. Where the plugin host has timers (the emulator does), a send gives up after about 10 seconds without Hermes' ready signal, or 15 seconds on any step before the message leaves, and says *not sent*; once the message has left it waits up to 20 seconds for Hermes to confirm, then says to check Hermes. The Pebble phone app's host has no timers, so there a stalled send ends at the host's own limit of about 20 seconds.
 
+## On your watch face
+
+Any watch face or app that shows plugin data, such as Pebble's Dashboard or a face like Pinion, can show Hermes. Pick these where the face lets you choose its data:
+
+| Reading | What it shows |
+| --- | --- |
+| `hermes/watch` → `state` | **Idle**, **Working**, or **Waiting** (on you: an approval or a question) |
+| `hermes/watch` → `unread` | Chats with something you have not read, by Hermes' own read marks. Scheduled jobs are left out |
+| `hermes/watch` → `reply` | The start of the latest reply, up to 100 characters |
+| `hermes/approvals` → `command` | What Hermes wants to do, one entry per pending approval, oldest first |
+
+![Hermes in Pebble's Dashboard app (readings, then buttons) and in the Complication Face demo](../docs/screenshots/index-watch-data.png)
+
+Plugins cannot push, so these are as fresh as the last refresh: the plugin suggests every 2 minutes for `hermes/watch` and every minute for `hermes/approvals`, and an action below refreshes them at once. Hermes gives up on an approval after 5 minutes by default, so a shorter wait on the face would mostly cost battery. The Pebble app may ask you once to let the face read your replies.
+
+### Quick actions
+
+| Action | What it does |
+| --- | --- |
+| **Approve** | Approves the pending action once, never for the session or always |
+| **Deny** | Denies it |
+| **Continue last chat** | Tells the most recently active chat “Continue.”, whatever your Destination. A second press within 15 seconds is ignored |
+
+None of them needs typing, so Dashboard offers each as a button. A button cannot say which approval it means, so Approve and Deny only answer one the watch has already been given through `hermes/approvals`. If it has not, the first press only brings it up, and a second press answers it. Put the `command` reading on the same screen so you can see what you are approving. Tapping an approval's own tile answers exactly that one; the default tap is Deny. The Pebble app asks before it lets a face answer approvals, and Index asks you to confirm every Approve.
+
 ## Integration details
 
-`send_to_agent` accepts a message and optional `chat_id`: a visible session ID, title, unique title fragment, or `new`. `read_latest_reply` reads a reply as text. The plugin exposes `agent/chats`, `agent/configured` and `hermes/status` sources.
+`send_to_agent` accepts a message and optional `chat_id`: a visible session ID, title, unique title fragment, or `new`. `read_latest_reply` reads a reply as text. `approve` and `deny` accept an optional `instanceId` from `hermes/approvals`; `continue_last_chat` accepts an optional `message`. The plugin exposes `agent/chats`, `agent/configured`, `hermes/status`, `hermes/watch` and `hermes/approvals` sources. The last two need the plugin's `ReadHermes` permission of their caller, and `approve` and `deny` need `AnswerApprovals`.
 
-Sign-in requires HTTPS. The plugin keeps the session token in Pebble secure storage and sends it as `X-Hermes-Session-Token`; the gateway socket uses a single-use ticket from `/api/auth/ws-ticket`. On the current canonical Hermes gateway, new sessions use the `gui` source and each `prompt.submit` carries a unique `submission_id`. It does not recover browser cookies as bearer credentials. Approvals still need a compatible Hermes client.
+Sign-in requires HTTPS. The plugin keeps the session token in Pebble secure storage and sends it as `X-Hermes-Session-Token`; the gateway socket uses a single-use ticket from `/api/auth/ws-ticket`. On the current canonical Hermes gateway, new sessions use the `gui` source and each `prompt.submit` carries a unique `submission_id`. It does not recover browser cookies as bearer credentials.
 
 ## Build and test
 
@@ -53,7 +78,7 @@ NO_PROXY='*' "$(dirname "$(readlink -f "$(which pebble)")")/python" tools/emulat
 ```
 
 `tools/emulator_e2e.py` loads the pbw into pypkjs' plugin host and runs it against a scripted Hermes
-dashboard over HTTPS and WebSocket. It verifies sign-in, session routing, sources, and reply readback against a fixture. This is not a test of speech recognition on a physical Index.
+dashboard over HTTPS and WebSocket. It verifies sign-in, session routing, sources, approvals, and reply readback against a fixture. This is not a test of speech recognition on a physical Index.
 
 To try it on a phone, sideload `build/pebble-plugin.pbw` in a plugin-capable Pebble app, open
 **Apps → Plugins → Hermes**, sign in, then ask Index to "tell Hermes …".
@@ -64,8 +89,12 @@ To try it on a phone, sideload `build/pebble-plugin.pbw` in a plugin-capable Peb
   cannot wait for a turn. `read_latest_reply` reads the answer later.
 - **No push.** A plugin cannot wake itself when Hermes replies, so it is not a replacement for the
   companion's alerts. Push for plugins is listed under Pebble's "Future" plans.
-- **Approvals.** A turn sent from the plugin has no client attached that can answer approvals. The
-  plugin declines them (code 4404) so the desktop or terminal can answer. With no other client
-  attached, Hermes gives up and the step is not approved.
+- **Approvals.** The plugin finds out about one at the next refresh, not when Hermes asks, and an
+  unanswered approval expires (5 minutes by default). Answering needs a Hermes with the canonical
+  gateway; on an older one Approve and Deny say so, and the rest keeps working. Questions, passwords
+  and other prompts still need Hermes itself.
+- **Unread count.** It follows the read marks Hermes keeps, so a chat you have never opened in a
+  client that sets them, such as one you only use in Telegram, does not count. Reading a reply on the
+  watch does not mark it read.
 - **No audio here.** Plugins cannot play audio on the phone; voice replies play through Wristbound.
 - **Device coverage.** Sign-in (with the earlier password flow), direct delivery, fresh sessions and continuation were tested on an Android Pixel and Index with a compatible Hermes server. Speech transcription was imperfect. Latest mode was verified in the fixture, not on physical hardware. iOS is unverified.

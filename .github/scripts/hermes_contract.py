@@ -65,7 +65,8 @@ def hook_kwargs(hook: str) -> set[str]:
 
 # -- gateway JSON-RPC (Android companion and Index plugin) -------------------------------------
 gateway = sources("tui_gateway")
-for method in ["session.resume", "session.create", "prompt.submit", "gateway.ping", "client.capabilities"]:
+for method in ["session.resume", "session.create", "prompt.submit", "gateway.ping", "client.capabilities",
+               "session.active_list", "approval.respond"]:
     check(f'"{method}"' in gateway, f"gateway method {method} not found in tui_gateway/")
 for event in ["gateway.ready", "sessions.changed", "message.start", "message.delta", "message.complete", "tool.start"]:
     check(f'"{event}"' in gateway, f"gateway event {event} not found in tui_gateway/")
@@ -93,6 +94,20 @@ for field in ["session_id", "omit_messages"]:
 submit = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalSubmitParams")
 for field in ["submission_id", "queued", "text"]:
     check(submit is not None and field in submit, f"prompt.submit no longer takes {field} (CanonicalSubmitParams)")
+respond = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalApprovalParams")
+for field in ["prompt_id", "choice", "include"]:
+    check(respond is not None and field in respond, f"approval.respond no longer takes {field} (CanonicalApprovalParams)")
+control = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalControlParams")
+check(control is not None and "execution_generation" in control,
+      "approval.respond no longer takes execution_generation (CanonicalControlParams)")
+snapshot = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalSnapshot")
+check(snapshot is not None and "prompts" in snapshot, "session.resume no longer returns prompts (CanonicalSnapshot)")
+prompt = class_fields(f"{contracts}/canonical_sessions.py", "CanonicalPendingPrompt")
+for field in ["kind", "prompt_id", "execution_generation", "choices", "command", "jobs"]:
+    check(prompt is not None and field in prompt, f"a pending prompt no longer has {field} (CanonicalPendingPrompt)")
+live = sources("gateway/session_active_list.py")
+for status in ["waiting", "working", "starting", "idle"]:
+    check(f"'{status}'" in live.replace('"', "'"), f"session.active_list no longer reports {status}")
 admission = class_fields(f"{contracts}/canonical.py", "AdmissionStatus")
 statuses = (admission or {}).get("status", "")
 for status in ["queued", "started", "unknown", "terminal"]:

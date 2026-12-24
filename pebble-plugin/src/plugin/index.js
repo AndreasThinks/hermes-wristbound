@@ -12,13 +12,22 @@ var CREDENTIALS = 'hermes.credentials.v1'; // Pebble.secureStorage: dashboard to
 var SETTINGS = 'hermes.settings.v1';       // localStorage: address, default destination
 var SESSIONS = 'hermes.sessions.v1';       // localStorage: last session list, for name lookups
 var REFRESH_LEASE = 'hermes.refresh.v1';   // localStorage: who is rotating the refresh token
+var SHOWN = 'hermes.shown.v1';             // localStorage: the approval a watch was last given to show
+var CONTINUED = 'hermes.continued.v1';     // localStorage: the last bare "Continue", against double taps
 var SESSION_LIST_TTL_MS = 2 * 60 * 1000;
 var REFRESH_MARGIN_S = 120;
 var LEASE_MS = 15000;
 var MAX_MESSAGE = 8000;
 // How long a send waits on the gateway. Before prompt.submit leaves the phone a timeout means
 // "not sent"; after it, "uncertain". Plugin runs are short, so these stay well inside them.
-var TIMEOUTS = { ready: 10000, call: 15000, submit: 20000 };
+var TIMEOUTS = { ready: 10000, call: 15000, submit: 20000, read: 6000 }; // read: a source has 10 s in all
+// Bare Approve and Deny buttons cannot say which approval they mean, so they answer the one the watch
+// was given to show, and only once it has been there long enough to be read (not a double tap).
+var SHOWN_MIN_MS = 2000;
+var CONTINUE_REPEAT_MS = 15000;
+var MAX_WAITING_CHATS = 8;
+var REPLY_PREVIEW = 100;
+var COMMAND_PREVIEW = 160;
 // The companion Hermes plugin (hermes-plugin/wristbound-voice) that speaks replies on request.
 var VOICE_PLUGIN = 'wristbound-voice';
 var MESSAGING_SOURCES = ['telegram', 'discord', 'slack', 'whatsapp', 'signal', 'matrix', 'email', 'sms'];
@@ -90,6 +99,24 @@ function messageText(row) {
 
 function sessionTitle(row) {
   return String(row.title || row.preview || 'Untitled').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+// One plain line for a watch: no Markdown marks, cut at a word.
+function preview(text, max) {
+  var line = cleanText(text)
+    .replace(/```[^\n]*\n?/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(?:#{1,6}|>|[-*+])\s+/gm, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ').trim();
+  return shorten(line, max);
+}
+
+function shorten(line, max) {
+  if (line.length <= max) return line;
+  var cut = line.slice(0, max - 3);
+  var space = cut.lastIndexOf(' ');
+  return (space > max / 2 ? cut.slice(0, space) : cut) + '...';
 }
 
 function isMessagingSource(source) { return MESSAGING_SOURCES.indexOf(String(source || '').toLowerCase()) >= 0; }
@@ -237,6 +264,22 @@ function createService(env) {
     return (readLocal(SESSIONS) || { rows: [] }).rows;
   }
 
+  // The chats a person talks in: not hidden ones, scheduled jobs or subagents.
+  function isConversation(row) {
+    var source = String(row.source || '').toLowerCase();
+    return !row.hidden && source !== 'cron' && source !== 'subagent';
+  }
+
+  // Read fresh on every send. The cached selector list can miss a chat just opened elsewhere.
+  async function latestConversation() {
+    var readOnly = settings().messagingReadOnly;
+    var latest = (await listSessions(50)).find(function (row) {
+      return isConversation(row) && !(readOnly && isMessagingSource(row.source));
+    });
+    if (!latest) throw PluginError('INVALID_ARGS', 'No eligible recent Hermes conversation; ask for a new session first');
+    return { id: latest.id, title: sessionTitle(latest), source: latest.source || '' };
+  }
+
   // chat_id: "new", an exact session id, an exact title, or a unique part of a title.
   async function resolveTarget(chatId) {
     var wanted = chatId == null ? '' : String(chatId).trim();
@@ -247,17 +290,7 @@ function createService(env) {
         if (!prefs.ongoingSessionId) return null;
         return { id: prefs.ongoingSessionId, title: 'your ongoing Index conversation', source: 'webui', ongoing: true };
       }
-      if (preferred === 'latest') {
-        // Read fresh on every send. The cached selector list can miss a chat just opened elsewhere.
-        var recent = await listSessions(50);
-        var latest = recent.find(function (row) {
-          var source = String(row.source || '').toLowerCase();
-          return !row.hidden && source !== 'cron' && source !== 'subagent' &&
-            !(prefs.messagingReadOnly && isMessagingSource(source));
-        });
-        if (!latest) throw PluginError('INVALID_ARGS', 'No eligible recent Hermes conversation; ask for a new session first');
-        return { id: latest.id, title: sessionTitle(latest), source: latest.source || '' };
-      }
+      if (preferred === 'latest') return latestConversation();
       if (preferred === 'new') return null;
       wanted = preferred;
     }
@@ -288,7 +321,9 @@ function createService(env) {
 
   // One JSON-RPC conversation: open, wait for gateway.ready, run `steps`, close. `sent` flips once
   // prompt.submit has left the phone; after that a failure is "uncertain", never "not sent".
-  function gatewaySession(url, steps) {
+  // `limits` shortens the waits for reads.
+  function gatewaySession(url, steps, limits) {
+    limits = Object.assign({}, timeouts, limits || {});
     return new Promise(function (resolve, reject) {
       var ws;
       try { ws = new Socket(url); } catch (e) { reject(PluginError('PLUGIN_UNAVAILABLE', 'Could not open the Hermes gateway')); return; }
@@ -299,7 +334,7 @@ function createService(env) {
       // Nothing from Hermes at all: never sent.
       var readyTimer = later(function () {
         finish(PluginError('PLUGIN_UNAVAILABLE', 'Hermes did not answer in time; not sent'));
-      }, timeouts.ready);
+      }, limits.ready);
       function finish(error, value) {
         if (finished) return;
         finished = true;
@@ -323,7 +358,7 @@ function createService(env) {
             finish(state.sent
               ? PluginError('UNKNOWN', 'Hermes did not confirm the message in time; check Hermes before sending again')
               : PluginError('PLUGIN_UNAVAILABLE', 'Hermes did not answer in time; not sent'));
-          }, isSubmit ? timeouts.submit : timeouts.call);
+          }, isSubmit ? limits.submit : limits.call);
           pending[id] = { resolve: ok, reject: fail, timer: timer };
           ws.send(JSON.stringify({ jsonrpc: '2.0', id: id, method: method, params: params || {} }));
           if (isSubmit) state.sent = true;
@@ -419,6 +454,10 @@ function createService(env) {
     if (target && isMessagingSource(target.source) && settings().messagingReadOnly) {
       throw PluginError('INVALID_ARGS', '"' + target.title + '" is a ' + target.source + ' chat; reply there instead');
     }
+    return deliver(target, message, startPrefs);
+  }
+
+  async function deliver(target, message, startPrefs) {
     // Reply with voice: ask the wristbound-voice Hermes plugin to speak the reply to exactly this
     // message, then send it with the ordinary prompt.submit. Arming first means the turn is
     // never sent twice; if the plugin is missing the message still goes, as text only.
@@ -487,7 +526,7 @@ function createService(env) {
       text: (outcome.uncertain ? 'Accepted by Hermes; outcome unknown for ' : outcome.queued ? 'Queued for ' : 'Sent to ') + where + '.' +
         (outcome.uncertain ? ' Check Hermes before sending again.' : '') +
         (voice === false ? ' No voice reply: the Hermes voice plugin is not set up.' : ''),
-      refreshed: ['agent/chats', 'hermes/status'],
+      refreshed: ['agent/chats', 'hermes/status', 'hermes/watch'],
       session_id: outcome.stored || null,
     };
   }
@@ -499,13 +538,122 @@ function createService(env) {
       if (!rows.length) throw PluginError('INVALID_ARGS', 'Hermes has no chats yet');
       target = { id: rows[0].id, title: sessionTitle(rows[0]) };
     }
-    var body = await api('/api/sessions/' + encodeURIComponent(target.id) + '/messages?order=latest&limit=20&inline_images=false');
-    var messages = (body.messages || []).slice().sort(function (a, b) { return (b.id || 0) - (a.id || 0); });
-    var reply = messages.filter(function (row) { return row.role === 'assistant' && cleanText(messageText(row)); })[0];
-    if (!reply) return { text: '"' + target.title + '" has no reply from Hermes yet.' };
-    var text = cleanText(messageText(reply));
+    var text = await newestReply(target.id);
+    if (!text) return { text: '"' + target.title + '" has no reply from Hermes yet.' };
     if (text.length > 1500) text = text.slice(0, 1497) + '...';
     return { text: text, session_id: target.id };
+  }
+
+  async function newestReply(sessionId) {
+    var body = await api('/api/sessions/' + encodeURIComponent(sessionId) + '/messages?order=latest&limit=20&inline_images=false');
+    var messages = (body.messages || []).slice().sort(function (a, b) { return (b.id || 0) - (a.id || 0); });
+    var reply = messages.filter(function (row) { return row.role === 'assistant' && cleanText(messageText(row)); })[0];
+    return reply ? cleanText(messageText(reply)) : '';
+  }
+
+  // A button with nothing to type: pick the most recent chat up again, whatever the destination setting.
+  async function continueLastChat(args) {
+    var message = String((args && args.message) || '').trim();
+    if (message.length > MAX_MESSAGE) throw PluginError('INVALID_ARGS', 'That message is too long for Hermes from the watch');
+    var target = await latestConversation();
+    if (message) return deliver(target, message, settings());
+    var last = readLocal(CONTINUED);
+    if (last && last.id === target.id && now() - last.at < CONTINUE_REPEAT_MS) {
+      return { text: 'Already asked "' + target.title + '" to continue.' };
+    }
+    writeLocal(CONTINUED, { id: target.id, at: now() });
+    try {
+      return await deliver(target, 'Continue.', settings());
+    } catch (error) {
+      if (error.sent !== true || error.notSent) writeLocal(CONTINUED, null); // it never went: let them try again
+      throw error;
+    }
+  }
+
+  // --- Approvals ---
+
+  function chatTitles(rows) {
+    var titles = {};
+    rows.forEach(function (row) { titles[row.id] = sessionTitle(row); });
+    return titles;
+  }
+
+  async function liveSessions(call) {
+    return ((await call('session.active_list', {})).sessions || []).filter(Boolean);
+  }
+
+  // Every approval Hermes is holding a turn for, oldest first. Only the canonical gateway lists them on
+  // session.resume; resuming on an older one would take the chat over from the client it is open in.
+  async function pendingApprovals(call, state) {
+    if (!state.sessionAuthority) throw PluginError('PLUGIN_UNAVAILABLE', 'This Hermes is too old to answer approvals from the watch; update Hermes');
+    var waiting = (await liveSessions(call)).filter(function (row) { return row.status === 'waiting'; }).slice(0, MAX_WAITING_CHATS);
+    var found = [];
+    for (var i = 0; i < waiting.length; i++) {
+      var chat = waiting[i], snapshot;
+      try {
+        snapshot = await call('session.resume', { session_id: chat.id, omit_messages: true });
+      } catch (e) {
+        if (e.refused) continue; // closed meanwhile, or not ours to open
+        throw e;
+      }
+      (snapshot.prompts || []).forEach(function (prompt) {
+        if (prompt.kind !== 'approval' || !prompt.prompt_id) return;
+        found.push({
+          id: String(prompt.prompt_id), session: snapshot.session_id || chat.id, title: chat.title || '',
+          generation: prompt.execution_generation, choices: prompt.choices || [], jobs: prompt.jobs || null,
+          what: shorten(String(prompt.command || prompt.description || 'Hermes needs approval').replace(/\s+/g, ' ').trim(), COMMAND_PREVIEW),
+          at: Number(prompt.created_at) || 0,
+        });
+      });
+    }
+    found.sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : 1); });
+    return { approvals: found, waiting: waiting.length };
+  }
+
+  // Remember which approval a watch has been given to show; showing it again keeps the first time.
+  function markShown(approval) {
+    var shown = readLocal(SHOWN);
+    if (!approval) { if (shown) writeLocal(SHOWN, null); return; }
+    if (!shown || shown.id !== approval.id) writeLocal(SHOWN, { id: approval.id, at: now() });
+  }
+
+  async function answerApproval(args, choice) {
+    var wanted = String((args && args.instanceId) || '').trim();
+    var url = await socketUrl(await signedIn());
+    var sent = false;
+    try {
+      return await gatewaySession(url, async function (call, state) {
+        var held = await pendingApprovals(call, state);
+        var pending = held.approvals;
+        var refreshed = ['hermes/approvals', 'hermes/watch'];
+        var target = wanted ? pending.filter(function (a) { return a.id === wanted; })[0] : pending[0];
+        if (!target) {
+          return { refreshed: refreshed, text: wanted ? 'That approval was already answered or has expired.'
+            : held.waiting ? 'Hermes is waiting for an answer, not an approval. Reply in Hermes.' : 'Nothing is waiting for approval.' };
+        }
+        if (!wanted) {
+          var shown = readLocal(SHOWN);
+          if (!shown || shown.id !== target.id || now() - shown.at < SHOWN_MIN_MS) {
+            markShown(target);
+            return { refreshed: refreshed, text: 'Check first: ' + target.what + '. ' + (choice === 'deny' ? 'Deny' : 'Approve') + ' again to confirm.' };
+          }
+        }
+        if (target.choices.indexOf(choice) < 0) throw PluginError('INVALID_ARGS', 'Answer this one in Hermes');
+        var params = { session_id: target.session, execution_generation: target.generation, prompt_id: target.id, choice: choice };
+        // A batched schedule card has to be told which of its jobs an approval covers.
+        if (choice !== 'deny' && target.jobs) params.include = target.jobs.map(function (job) { return job.index; });
+        sent = true;
+        var result = await call('approval.respond', params, true);
+        var seen = readLocal(SHOWN);
+        if (seen && seen.id === target.id) writeLocal(SHOWN, null);
+        if (result.status !== 'resolved') return { refreshed: refreshed, text: 'That approval was already answered or has expired.' };
+        return { refreshed: refreshed, text: (choice === 'deny' ? 'Denied: ' : 'Approved once: ') + target.what };
+      });
+    } catch (error) {
+      if (!sent) throw PluginError(error.code || 'UNKNOWN', String(error.message).replace(/; not sent$/, '') + '; nothing was answered');
+      if (error.refused) throw PluginError('UNKNOWN', 'Hermes did not take the answer (' + error.message + ')');
+      throw PluginError('UNKNOWN', 'Hermes did not confirm the answer; check Hermes');
+    }
   }
 
   // --- Sources ---
@@ -553,12 +701,57 @@ function createService(env) {
     return { validUntilMs: now() + 2 * 60000, instances: [{ instanceId: 'hermes', properties: properties }] };
   }
 
+  // What every live chat is doing, as one word: someone waiting on you outranks work in progress.
+  async function overallState() {
+    var live = await gatewaySession(await socketUrl(await signedIn()), liveSessions, { ready: timeouts.read, call: timeouts.read });
+    var has = function (status) { return live.some(function (row) { return row.status === status; }); };
+    if (has('waiting')) return { shortText: { text: 'Waiting' }, longText: { text: 'Waiting on you' } };
+    if (has('working') || has('starting')) return { shortText: { text: 'Working' }, longText: { text: 'Working' } };
+    return { shortText: { text: 'Idle' }, longText: { text: 'Idle' } };
+  }
+
+  // One glance for a watch face. A part Hermes could not answer is left out, so the rest still shows.
+  async function watchSource(requestBody) {
+    var wanted = requestBody && requestBody.properties;
+    var wants = function (name) { return !wanted || wanted.indexOf(name) >= 0; };
+    var optional = function (promise) { return promise.catch(function () { return null; }); };
+    var rows = (await listSessions(50)).filter(isConversation);
+    var parts = await Promise.all([
+      wants('state') ? optional(overallState()) : null,
+      wants('reply') && rows.length ? optional(newestReply(rows[0].id)) : null,
+    ]);
+    var properties = { name: shortText('Hermes') };
+    // Hermes' own read marks, the ones its desktop app shows. Versions before them send no flag.
+    if (rows.every(function (row) { return row.unread != null; })) {
+      var unread = rows.filter(function (row) { return row.unread; }).length;
+      properties.unread = { numericValue: { value: unread, min: 0 }, shortText: { text: String(unread) }, longText: { text: unread + ' unread' } };
+    }
+    if (parts[0]) properties.state = parts[0];
+    if (parts[1]) properties.reply = { longText: { text: preview(parts[1], REPLY_PREVIEW) } };
+    return { validUntilMs: now() + 2 * 60000, instances: [{ instanceId: 'hermes', properties: properties }] };
+  }
+
+  async function approvalsSource() {
+    var titles = chatTitles(await listSessions(50));
+    var held = await gatewaySession(await socketUrl(await signedIn()), pendingApprovals, { ready: timeouts.read, call: timeouts.read });
+    markShown(held.approvals[0]);
+    return { validUntilMs: now() + 60000, instances: held.approvals.map(function (approval) {
+      var title = titles[approval.session] || approval.title || 'Hermes';
+      var properties = { name: shortText(title), command: { longText: { text: approval.what } } };
+      if (approval.at) properties.asked = { timestamp: { value: Math.floor(approval.at) } };
+      return { instanceId: approval.id, properties: properties };
+    }) };
+  }
+
   // --- Entry points ---
 
   async function action(requestBody) {
     var name = requestBody && requestBody.action;
     if (name === 'send_to_agent') return sendToAgent(requestBody.args || {});
     if (name === 'read_latest_reply') return latestReply(requestBody.args || {});
+    if (name === 'continue_last_chat') return continueLastChat(requestBody.args || {});
+    if (name === 'approve') return answerApproval(requestBody.args || {}, 'once');
+    if (name === 'deny') return answerApproval(requestBody.args || {}, 'deny');
     throw PluginError('INVALID_REQUEST', 'Unknown action');
   }
 
@@ -567,6 +760,8 @@ function createService(env) {
     if (key === 'agent/configured') return configuredSource();
     if (key === 'agent/chats') return chatsSource(requestBody);
     if (key === 'hermes/status') return statusSource();
+    if (key === 'hermes/watch') return watchSource(requestBody);
+    if (key === 'hermes/approvals') return approvalsSource();
     throw PluginError('PLUGIN_UNAVAILABLE', 'Unknown source');
   }
 
