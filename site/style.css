@@ -149,7 +149,9 @@ h3 { font-size: 22px; }
 .where { color: var(--meta); font-size: 11px; margin: 18px 0 6px; }
 .part p { color: var(--note); margin: 12px 0 18px; }
 .part .where { color: var(--meta); margin: 18px 0 6px; }
-.part a { margin-top: auto; font-weight: 600; }
+.part > a, .links { margin-top: auto; }
+.part > a, .links a { font-weight: 600; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 
 /* Flow */
 .flow {
@@ -198,7 +200,10 @@ h3 { font-size: 22px; }
 .bezel.round img { border-radius: 50%; }
 .bezel img { display: block; width: 144px; height: auto; image-rendering: pixelated; }
 .bezel.round img { width: 164px; }
+.bezel.wide img { width: 200px; }
 figcaption { color: var(--meta); font-size: 11px; margin-top: 14px; }
+.note + .screens, .note + .setup { margin-top: 28px; }
+.split { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; }
 
 /* Haptics */
 .haptics { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 14px; max-width: 760px; }
@@ -259,7 +264,7 @@ figcaption { color: var(--meta); font-size: 11px; margin-top: 14px; }
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; padding-top: 48px; }
   .hero-art { max-width: 380px; }
-  .parts { grid-template-columns: 1fr; }
+  .parts, .split { grid-template-columns: 1fr; }
   .flow { grid-template-columns: 1fr; }
   .flow li { border-top: 0; border-left: 3px solid var(--signal); padding: 4px 0 22px 22px; }
   .flow li.v { border-left-color: var(--voice); }
@@ -274,7 +279,6 @@ figcaption { color: var(--meta); font-size: 11px; margin-top: 14px; }
   .haptics li { grid-template-columns: 1fr auto; }
   .haptics .pattern { grid-column: 1 / -1; }
   .screens { justify-content: center; }
-  .bezel img { width: 144px; }
   .bezel.round img { width: 180px; }
   .setup .row { flex-direction: column; gap: 6px; }
   .setup .need { text-align: left; }

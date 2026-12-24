@@ -23,6 +23,7 @@
     <nav aria-label="Main">
       <a href="#parts">Parts</a>
       <a href="#watch">Watch</a>
+      <a href="#faces">Watch faces</a>
       <a href="#setup">Setup</a>
       <a href="https://github.com/AndreasThinks/hermes-wristbound">GitHub</a>
     </nav>
@@ -54,13 +55,13 @@
           <p class="where">Pebble + Android</p>
           <h3>Watch app</h3>
           <p>The full Hermes client on the wrist, with its Android companion. Browse sessions, read conversations as they stream in, reply by dictation or a quick answer, approve steps, and play Hermes' audio on headphones, the phone or the watch speaker.</p>
-          <a href="https://apps.repebble.com/22984baa50dd4b68ba9a0945">Pebble Store</a>
+          <div class="links"><a href="https://apps.repebble.com/22984baa50dd4b68ba9a0945">Pebble Store</a> <a href="https://github.com/AndreasThinks/hermes-wristbound/releases/latest">Android companion</a></div>
         </article>
         <article class="part">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h16v2H4zM2 6h2v10H2zM20 6h2v10h-2zM4 16h6v2H4zM14 16h6v2h-6zM8 18h2v2H8zM6 20h2v2H6zM7 10h2v2H7zM11 10h2v2h-2zM15 10h2v2h-2z"/></svg>
           <p class="where">Pebble app · Android and iOS</p>
           <h3>Index plugin</h3>
-          <p>Makes Hermes an agent for the Index ring and any plugin-aware app. Say <q>Tell Hermes&nbsp;…</q> and the message goes straight to your Hermes: no Telegram, no watch app needed. Tick <em>Reply with voice</em> to have it answered out loud.</p>
+          <p>Makes Hermes an agent for the Index ring and any plugin-aware app. Say <q>Tell Hermes&nbsp;…</q> and the message goes straight to your Hermes: no Telegram, no watch app needed. Tick <em>Reply with voice</em> to have it answered out loud. It also puts Hermes on <a href="#faces">your watch face</a>.</p>
           <a href="https://apps.repebble.com/77caeb14dc3f4d3c8367ab82">Pebble Store</a>
         </article>
         <article class="part voice">
@@ -99,6 +100,33 @@
       <p class="caption">Pebble Time and Pebble Time Round emulators; the conversation is canned.</p>
     </section>
 
+    <section class="band split" aria-labelledby="pet-title">
+      <div>
+        <p class="label">Pet home</p>
+        <h2 id="pet-title">Or let your Hermes pet run the home screen.</h2>
+        <p class="note">If your Hermes has a pet, it can fill the home screen in place of the menu, moving as Hermes thinks, uses tools, waits for you or replies. Up continues your last session, Select starts a new one or answers a waiting approval, and Down opens Sessions.</p>
+        <p class="note">It is off until you turn on <em>Show my Hermes pet</em> in the Android companion. Pebble Classic and Steel keep the menu.</p>
+      </div>
+      <div class="screens">
+        <figure><div class="bezel"><img src="assets/screens/pet-home.png" alt="Pet home: a pixel-art Hermes girl fills the screen, with the connection state and 1 new at the top" width="144" height="168"></div><figcaption>Connected</figcaption></figure>
+        <figure><div class="bezel"><img src="assets/screens/pet-replied.png" alt="The same pet waving, with Replied at the top of the screen" width="144" height="168"></div><figcaption>Replied</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="faces" class="band">
+      <p class="label">On your watch face</p>
+      <h2>Hermes on the faces you already use.</h2>
+      <p class="note">The Index plugin shares Hermes with any watch face or app that shows Pebble plugin data, such as Pebble's Dashboard: whether it is idle, working or waiting on you, how many chats are unread, the start of the latest reply, and what it wants you to approve.</p>
+      <div class="screens">
+        <figure><div class="bezel wide"><img src="assets/screens/face-dashboard.png" alt="Pebble's Dashboard showing Hermes: waiting on you, 1 unread, the latest reply, and a command to approve" width="200" height="228"></div><figcaption>Readings</figcaption></figure>
+        <figure><div class="bezel wide"><img src="assets/screens/face-actions.png" alt="Pebble's Dashboard with Hermes buttons: Approve, Deny and Continue last chat" width="200" height="228"></div><figcaption>Buttons</figcaption></figure>
+        <figure><div class="bezel wide"><img src="assets/screens/face-complications.png" alt="A watch face showing the time, with 1 unread and Waiting from Hermes in two circles" width="200" height="228"></div><figcaption>On a face</figcaption></figure>
+      </div>
+      <p class="caption">Pebble Time 2 emulator against a simulated Hermes.</p>
+      <p class="note"><b>Approve</b> allows one step, once. <b>Deny</b> refuses it. <b>Continue last chat</b> tells your most recent chat to carry on. If the watch has not been given the approval yet, the first press only brings it up and a second press answers it.</p>
+      <p class="note">Plugins cannot push, so readings refresh every one to two minutes. For an alert within seconds of a reply, use the watch app. <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/pebble-plugin/README.md#on-your-watch-face">Set up your watch face</a></p>
+    </section>
+
     <section class="band" aria-labelledby="feel-title">
       <p class="label">Feel</p>
       <h2 id="feel-title">Know what arrived without looking.</h2>
@@ -111,15 +139,27 @@
       </ul>
     </section>
 
+    <section class="band" aria-labelledby="notify-title">
+      <p class="label">When the app is closed</p>
+      <h2 id="notify-title">Answer or listen from the notification.</h2>
+      <p class="note">A reply arrives as a notification you can answer by dictation or a quick reply, or open in Wristbound. If it has audio, choose where it plays.</p>
+      <div class="setup">
+        <div class="row v"><p><b>Play on headphones</b>Listed first of the three when your phone has headphones connected. If they have gone, nothing plays out loud.</p></div>
+        <div class="row v"><p><b>Play on watch</b>Opens the reply and plays it on the watch's own speaker, or on your phone's headphones if the watch has none.</p></div>
+        <div class="row v"><p><b>Play on phone speaker</b>Out loud from the phone, only when you ask.</p></div>
+      </div>
+    </section>
+
     <section id="setup" class="band">
       <p class="label">Pick your setup</p>
       <h2>Start with the part you want.</h2>
       <div class="setup">
         <div class="row"><p><b>Hermes on the watch</b>Sessions, replies, audio and approvals.</p><p class="need">Watch app + Android companion</p></div>
         <div class="row"><p><b>Talk to Hermes from Index</b>On Android or iOS.</p><p class="need">Index plugin</p></div>
+        <div class="row"><p><b>Hermes on your watch face</b>Status, unread chats, the latest reply and approvals.</p><p class="need">Index plugin</p></div>
         <div class="row v"><p><b>Spoken answers on the wrist</b>Say it to Index, play the answer from the watch.</p><p class="need">All three</p></div>
       </div>
-      <p class="note">Every part signs in to your own Hermes dashboard, reached privately, for example over Tailscale. The <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/INSTALL.md">install guide</a> walks through each step.</p>
+      <p class="note">The companion and the Index plugin sign in to your own Hermes dashboard, reached privately, for example over Tailscale. The companion takes a password, a browser sign-in or a session token; the Index plugin needs the session token. The <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/INSTALL.md">install guide</a> walks through each step.</p>
       <pre class="cmd"><span class="pixel">On your Hermes host</span>
 hermes plugins install AndreasThinks/hermes-wristbound/hermes-plugin/wristbound-voice --enable</pre>
     </section>
@@ -129,7 +169,7 @@ hermes plugins install AndreasThinks/hermes-wristbound/hermes-plugin/wristbound-
       <h2 id="status-title">Experimental, and honest about it.</h2>
       <ul class="plain">
         <li>Session browsing, replies and headphone playback have been used on a Pixel 9a, a Pebble Time 2 and Hermes 0.22.2. The Index plugin has been used on a Pixel with Index.</li>
-        <li>Newer paths, such as live updates, voice replies and watch-speaker playback, pass automated and emulator tests and still need checks on real hardware.</li>
+        <li>Newer paths, such as live updates, notification actions, voice replies, watch-speaker playback, pet home and watch-face readings, pass automated and emulator tests and still need checks on real hardware.</li>
         <li>The Android companion is a sideloaded APK. There is no iOS companion yet; the Index plugin is built for iOS but untested there.</li>
       </ul>
     </section>
@@ -137,7 +177,7 @@ hermes plugins install AndreasThinks/hermes-wristbound/hermes-plugin/wristbound-
 
   <footer class="foot">
     <p><span class="pixel">Hermes Wristbound</span> is an independent project for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> and <a href="https://repebble.com">Pebble</a>, not affiliated with either.</p>
-    <p><a href="https://github.com/AndreasThinks/hermes-wristbound">GitHub</a> · <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/BRAND.md">Visual guide</a> · <a href="https://github.com/AndreasThinks/hermes-wristbound/issues">Report a bug</a></p>
+    <p><a href="https://github.com/AndreasThinks/hermes-wristbound">GitHub</a> · <a href="https://github.com/AndreasThinks/hermes-wristbound/releases">Release notes</a> · <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/BRAND.md">Visual guide</a> · <a href="https://github.com/AndreasThinks/hermes-wristbound/issues">Report a bug</a></p>
   </footer>
 </body>
 </html>
