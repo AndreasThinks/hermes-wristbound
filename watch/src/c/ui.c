@@ -1339,6 +1339,29 @@ static void prv_open_audio_window(void) {
 // Sessions window: every visible session, newest activity first
 
 static MenuLayer *s_sessions_menu;
+#if defined(SESSION_LIST_ENABLED)
+// The highlighted session, so a refresh that reorders the list moves the highlight with it.
+static char s_sessions_focus[SESSION_ID_LEN];
+static bool s_sessions_reloading;
+
+static void prv_sessions_moved(MenuLayer *menu, MenuIndex now, MenuIndex before, void *ctx) {
+  if (!s_sessions_reloading && now.row < g_model.session_count) {
+    strncpy(s_sessions_focus, g_model.sessions[now.row].id, SESSION_ID_LEN - 1);
+  }
+}
+#else
+// No room on aplite: a refresh goes back to the session opened last.
+#define s_sessions_focus g_model.open_session_id
+#endif
+
+static void prv_sessions_refocus(void) {
+  for (int i = 0; i < g_model.session_count; i++) {
+    if (strcmp(g_model.sessions[i].id, s_sessions_focus) == 0) {
+      menu_layer_set_selected_index(s_sessions_menu, MenuIndex(0, i), MenuRowAlignCenter, false);
+      return;
+    }
+  }
+}
 
 // "new working telegram read-only": the marks carry the colour, the words stay plain.
 static void prv_session_subtitle(const Session *s, char *buf, size_t len) {
@@ -1395,6 +1418,7 @@ static void prv_sessions_select(MenuLayer *menu, MenuIndex *idx, void *ctx) {
   }
   Session *s = &g_model.sessions[idx->row];
   s->flags &= ~SESSION_FLAG_UNREAD;
+  g_model.sessions_dirty = !g_model.sessions_loading;
   strncpy(g_model.open_session_id, s->id, SESSION_ID_LEN - 1);
   prv_open_conv(false);
 }
@@ -1414,17 +1438,18 @@ static void prv_sessions_load(Window *window) {
     .draw_row = prv_sessions_draw,
     .select_click = prv_sessions_select,
     .select_long_click = prv_sessions_long_select,
+#if defined(SESSION_LIST_ENABLED)
+    .selection_changed = prv_sessions_moved,
+#endif
   });
   theme_menu(s_sessions_menu);
   menu_layer_set_click_config_onto_window(s_sessions_menu, window);
   layer_add_child(root, menu_layer_get_layer(s_sessions_menu));
   // Start on the session opened last, if it is listed.
-  for (int i = 0; i < g_model.session_count; i++) {
-    if (strcmp(g_model.sessions[i].id, g_model.open_session_id) == 0) {
-      menu_layer_set_selected_index(s_sessions_menu, MenuIndex(0, i), MenuRowAlignCenter, false);
-      break;
-    }
-  }
+#if defined(SESSION_LIST_ENABLED)
+  strncpy(s_sessions_focus, g_model.open_session_id, SESSION_ID_LEN - 1);
+#endif
+  prv_sessions_refocus();
 }
 
 static void prv_sessions_unload(Window *window) {
@@ -1628,16 +1653,17 @@ void ui_sessions_changed(void) {
   if (!s_sessions_menu) {
     return;
   }
+#if defined(SESSION_LIST_ENABLED)
+  // Rows can shrink and move here; only the user's own scrolling changes what is highlighted.
+  s_sessions_reloading = true;
+#endif
   menu_layer_reload_data(s_sessions_menu);
-  // Keep the previously opened session highlighted across refreshes.
-  if (!g_model.sessions_loading && window_stack_get_top_window() == s_sessions_window) {
-    for (int i = 0; i < g_model.session_count; i++) {
-      if (strcmp(g_model.sessions[i].id, g_model.open_session_id) == 0) {
-        menu_layer_set_selected_index(s_sessions_menu, MenuIndex(0, i), MenuRowAlignCenter, false);
-        break;
-      }
-    }
+  if (!g_model.sessions_loading) {
+    prv_sessions_refocus();
   }
+#if defined(SESSION_LIST_ENABLED)
+  s_sessions_reloading = false;
+#endif
 }
 
 static bool s_play_latest_pending;

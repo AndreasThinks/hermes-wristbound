@@ -45,11 +45,14 @@ typedef enum {
   TYPE_APPROVAL = 14,      // SessionId, MessageId (the request), Title, Text, Flags (choices), State (0 open, 1 closed)
   TYPE_PET = 15,           // State (PetState), Flags (PET_FLAG_*), Title (sprite revision: frames from another are stale)
   TYPE_PET_DATA = 16,      // Index (PetState), Offset, Total (animation bytes), Data: one piece of an animation
+  TYPE_SESSION_LIST = 17,  // Index (page), Total (pages; 0 = no sessions), Data: several sessions, newest first,
+                           // each flags, id length, title length (one byte each), id, title
 } MessageType;
 
 // HELLO Flags.
 #define HELLO_FLAG_APPROVALS 1 // answers approval requests on the watch
 #define HELLO_FLAG_PET       2 // can show the pet home screen
+#define HELLO_FLAG_SESSION_LIST 4 // takes sessions as SESSION_LIST pages rather than one SESSION each
 
 // CONFIG Flags.
 #define CONFIG_FLAG_PET_HOME 1 // Home is the pet, when Hermes has one

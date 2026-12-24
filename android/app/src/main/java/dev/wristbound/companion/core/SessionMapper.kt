@@ -9,7 +9,7 @@ import dev.wristbound.companion.pebble.Text
 object SessionMapper {
 
     /**
-     * Sessions visible on the watch: pinned first, then most recent. Messaging chats show with
+     * Sessions visible on the watch, most recent activity first. Messaging chats show with
      * [includeMessaging], and scheduled and automation sessions only with [includeAutomation].
      * These control visibility only; alerts are decided separately by [AlertPolicy]. With
      * [messagingReplies] off, messaging chats are marked read-only: still readable and
@@ -23,13 +23,7 @@ object SessionMapper {
         active: Set<String>,
         messagingReplies: Boolean = true,
         includeAutomation: Boolean = false,
-    ): List<WatchSession> = sessions
-        .asSequence()
-        .filter { it.archived != true && it.hidden != true && it.is_internal_child != true }
-        .filter { includeMessaging || !it.isMessaging }
-        .filter { includeAutomation || !it.isAutomation }
-        .sortedWith(compareByDescending<HermesSession> { it.pinned == true }.thenByDescending { it.activity })
-        .take(Protocol.MAX_SESSIONS)
+    ): List<WatchSession> = listed(sessions, includeMessaging, includeAutomation)
         .map { s ->
             var flags = 0
             val seen = lastSeen[s.id]
@@ -39,7 +33,15 @@ object SessionMapper {
             if (s.id in active) flags = flags or Protocol.SessionFlag.ACTIVE
             WatchSession(s.id, Text.forWatch(s.displayTitle), flags)
         }
-        .toList()
+
+    /** The rows behind [visibleSessions], in the same order. */
+    fun listed(sessions: List<HermesSession>, includeMessaging: Boolean, includeAutomation: Boolean): List<HermesSession> = sessions
+        .filter { it.archived != true && it.hidden != true && it.is_internal_child != true }
+        .filter { includeMessaging || !it.isMessaging }
+        .filter { includeAutomation || !it.isAutomation }
+        .distinctBy { it.id }
+        .sortedByDescending { it.activity }
+        .take(Protocol.MAX_SESSIONS)
 
     /**
      * Why a reply into [session] is refused on the phone, or null if it may be sent. With

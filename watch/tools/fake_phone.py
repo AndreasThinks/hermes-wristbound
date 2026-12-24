@@ -10,6 +10,7 @@ It speaks the AppMessage protocol from docs/PROTOCOL.md with canned data: no Her
     python3 tools/fake_phone.py basalt textalert &    # the same, a text reply with a short list
     python3 tools/fake_phone.py basalt quick=1 &      # Quick launch choice the phone app sends (TYPE_CONFIG)
     python3 tools/fake_phone.py basalt approve &      # a sent message makes Hermes ask before a command
+    python3 tools/fake_phone.py basalt sessions=20 slow=5 &  # 20 sessions; the newest moves up after 5 s
     python3 tools/fake_phone.py basalt pet=DIR &      # pet home screen, animations from DIR (see below)
     pebble emu-button click select --emulator basalt
     pebble screenshot --emulator basalt
@@ -67,7 +68,7 @@ AUDIO = [
 TONE = bytes(int(100 * math.sin(2 * math.pi * 440 * i / 8000)) & 0xFF for i in range(8000 * 4))
 
 
-def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None):
+def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None, many=0, slow=0):
     with open(os.path.join(tempfile.gettempdir(), "pb-emulator.json")) as state_file:
         state = json.load(state_file)[platform]
     port = next(iter(state.values()))["pypkjs"]["port"]
@@ -90,7 +91,26 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False, pe
 
     def send_sessions(include_telegram):
         rows = [s for s in SESSIONS if include_telegram or not s[2] & 2]
+        if many:
+            rows = [(f"20261224_1130{i:02d}_abcdef", f"Session number {i + 1}", 0) for i in range(many)]
+        if slow:
+            send_rows(rows)  # what the phone had saved
+            time.sleep(slow)
+            rows = rows[-1:] + rows[:-1]
         send({"Type": 3, "State": 0, "Detail": "Connected"})
+        send_rows(rows)
+
+    def send_rows(rows):
+        if takes_list.is_set():
+            pages = [b""]
+            for sid, title, flags in rows:
+                row = bytes([flags, len(sid.encode()), len(title.encode())]) + sid.encode() + title.encode()
+                if len(pages[-1]) + len(row) > 1000:
+                    pages.append(b"")
+                pages[-1] += row
+            for i, data in enumerate(pages):
+                send({"Type": 17, "Index": i, "Total": len(pages), "Data": data})
+            return
         for i, (sid, title, flags) in enumerate(rows):
             send({"Type": 1, "Index": i, "Total": len(rows), "SessionId": sid, "Title": title, "Flags": flags})
 
@@ -137,6 +157,7 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False, pe
     threading.Thread(target=streamer, daemon=True).start()
 
     answered = threading.Event()
+    takes_list = threading.Event()  # the watch asked for SESSION_LIST pages in HELLO
 
     def run_turn(named):
         sid = named["SessionId"]
@@ -191,6 +212,8 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False, pe
         print("watch ->", {k: v for k, v in named.items() if k != "Data"}, flush=True)
         cmd = named.get("Cmd")
         if cmd == 1:
+            if named.get("Flags", 0) & 4:
+                takes_list.set()
             send({"Type": 11, "State": 1 if headphones else 0})
             send({"Type": 13, "State": quick, "Flags": 1 if pet_dir else 0})
             if pet_dir and named.get("Flags", 0) & 2:
@@ -254,4 +277,5 @@ if __name__ == "__main__":
     flags = sys.argv[2:]
     quick = next((int(f.split("=")[1]) for f in flags if f.startswith("quick=")), 0)
     main(sys.argv[1] if len(sys.argv) > 1 else "basalt", "headphones" in flags, "alert" in flags, quick,
-         "approve" in flags, "textalert" in flags, next((f.split("=", 1)[1] for f in flags if f.startswith("pet=")), None))
+         "approve" in flags, "textalert" in flags, next((f.split("=", 1)[1] for f in flags if f.startswith("pet=")), None),
+         *(next((int(f.split("=")[1]) for f in flags if f.startswith(name)), 0) for name in ("sessions=", "slow=")))

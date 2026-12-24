@@ -21,6 +21,12 @@
 #define MAX_MESSAGES 12
 #endif
 
+// The session list arrives in a few big pages, is swapped in whole, and is kept for the next
+// launch. Aplite has no heap to spare for a second list, so it takes sessions one at a time.
+#if !defined(PBL_PLATFORM_APLITE)
+#define SESSION_LIST_ENABLED 1
+#endif
+
 // Per-message text budget the phone truncates to. Aplite has a much smaller heap.
 #if defined(PBL_PLATFORM_APLITE)
 #define TEXT_BUDGET 320
@@ -72,6 +78,7 @@ typedef struct {
   Session sessions[MAX_SESSIONS];
   int session_count;
   bool sessions_loading;
+  bool sessions_dirty; // a complete list that differs from the one kept for the next launch
 
   AudioItem audio[MAX_AUDIO];
   int audio_count;
@@ -107,5 +114,11 @@ void model_set_stream(const char *text);
 void model_clear_pending(void);
 void model_set_message(int index, const char *id, uint8_t role, uint8_t flags, const char *text);
 const Session *model_find_session(const char *id);
+
+#if defined(SESSION_LIST_ENABLED)
+// Take one SESSION_LIST page. The list on screen changes only when the last page is in: returns
+// true then.
+bool model_add_session_page(int index, int total, const uint8_t *data, size_t length);
+#endif
 
 void model_save_prefs(void);

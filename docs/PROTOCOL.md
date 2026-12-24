@@ -33,7 +33,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 
 | Cmd | Name | Fields |
 |-----|------|--------|
-| 1 | HELLO | TextBudget, ProtoVersion, State (the watch's saved Quick launch), Flags (1: answers approvals; 2: can show the pet; neither sent by aplite), SessionId (last open, optional). With flag 2 also Index (pet box in pixels, before 2x drawing), Total (bits per pixel: 4 colour, 1 black and white), Length (most bytes one animation may use). |
+| 1 | HELLO | TextBudget, ProtoVersion, State (the watch's saved Quick launch), Flags (1: answers approvals; 2: can show the pet; 4: takes SESSION_LIST; none sent by aplite), SessionId (last open, optional). With flag 2 also Index (pet box in pixels, before 2x drawing), Total (bits per pixel: 4 colour, 1 black and white), Length (most bytes one animation may use). |
 | 2 | LIST_SESSIONS | |
 | 3 | OPEN_SESSION | SessionId |
 | 4 | SEND | SessionId, Text |
@@ -55,7 +55,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 
 | Type | Name | Fields |
 |------|------|--------|
-| 1 | SESSION | Index, Total, SessionId, Title, Flags. Total 0 means an empty list. |
+| 1 | SESSION | Index, Total, SessionId, Title, Flags. Total 0 means an empty list. For a watch that did not set HELLO flag 4. |
 | 2 | MESSAGE | SessionId, Index, Total, MessageId, Role, Flags, Text. Oldest first, as the conversation reads. A watch that keeps fewer rows than Total keeps the newest. Pages overwrite rows in place and the last page trims the rest, so a reload never empties the screen. |
 | 3 | STATUS | State (0 ok, 1 offline, 2 stale, 3 not configured, 4 auth error, 5 error), Detail |
 | 4 | REPLY | SessionId, MessageId, Title, Text, Flags. A new final reply; the watch vibrates. If that session's conversation is on screen it simply shows there; otherwise a banner with the start of the reply covers the lower part of the screen, and Select opens the conversation at that reply (aplite opens the conversation directly). With flag 8 (*requested*) it answers OPEN_REPLY instead: no vibration, and it only fills in the card already showing that message. With flag 16 (*open*) the user pressed Open in Wristbound on the phone notification: no vibration and no banner, the conversation opens at that reply and the app stays open. Flag 32 (*play*), only with *open* and *has audio*: the user pressed Play on watch on the notification, so the watch also plays that reply, on its own speaker where it has one and otherwise on the phone's headphones. |
@@ -71,6 +71,7 @@ Keys are numbered by the Pebble SDK from the order of `messageKeys` in `watch/pa
 | 14 | APPROVAL | SessionId, MessageId (Hermes' request id), Title (session), Text (what Hermes wants to do, ≤ 480 bytes), Flags (the answers offered, as bits 1 << choice; deny is always offered), State (0 open, 1 closed: answered elsewhere, timed out, or the turn ended). Sent only to a watch whose HELLO set Flags 1; otherwise the phone posts a notification with the answers as actions. |
 | 15 | PET | State (pet state), Flags (1: a pet is available), Title (revision tag of the pet's sprite sheet; the watch drops cached animations when it changes). Sent after HELLO to a watch that set HELLO flag 2, and whenever the state, the pet or its availability changes. |
 | 16 | PET_DATA | Index (pet state), Offset, Total (whole animation size in bytes), Data. One chunk of an animation, in order, answering PET_PULL. |
+| 17 | SESSION_LIST | Index (page), Total (pages; 0 means no sessions), Data (≤ 1,000 bytes). The session list, most recent activity first, for a watch that set HELLO flag 4. Data holds whole sessions back to back: flags, id length, title length (one byte each), then the id and the title in UTF-8. The watch swaps the list in only when the last page arrives, and keeps it for the next launch. The phone sends one list at a time. |
 
 Session flags: 1 unread, 2 Telegram origin, 4 Hermes refused to continue it (for example a Kanban worker transcript), 8 Hermes is working. Message flags: 1 truncated (rest on phone), 2 Hermes generated audio for this reply, 4 pending, 8 requested (REPLY only), 16 open (REPLY only).
 
