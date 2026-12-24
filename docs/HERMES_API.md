@@ -99,6 +99,8 @@ When a turn in a Telegram session finishes, the reply is stored in that session 
 - `request.cancel` (an event, payload `id`) means the question was settled elsewhere or timed out; the watch card and notification go away.
 - After a dropped socket, `session.resume` returns questions still waiting as `open_requests`, and the phone offers them again.
 
+The Index plugin has no socket open when Hermes asks, so it looks approvals up instead: `session.active_list {}` gives each live session a `status` (`idle`, `starting`, `working`, `waiting`), `session.resume` on a waiting one returns its open `prompts`, and `approval.respond {session_id, execution_generation, prompt_id, choice}` answers one (with `include`, the job numbers, when the prompt lists `jobs`). This is the canonical gateway's form (`session_authority: true`); the plugin does not try it on an older one, where a resume would take the session over from its client.
+
 Approvals in turns the phone does not run (started on the desktop or in Telegram) are answered where they started.
 
 **Unread state.** List rows do not carry a per-client unread flag, so the phone keeps its own "seen up to" timestamp per session.

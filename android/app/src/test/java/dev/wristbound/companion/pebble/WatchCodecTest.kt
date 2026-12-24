@@ -1,6 +1,7 @@
 package dev.wristbound.companion.pebble
 
 import dev.wristbound.companion.core.WatchMessage
+import dev.wristbound.companion.core.WatchSession
 import dev.wristbound.companion.pebble.Protocol.Key
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import org.junit.Assert.assertEquals
@@ -21,6 +22,34 @@ class WatchCodecTest {
         // An older watch sends no Quick launch, and an unknown one is ignored.
         assertEquals(WatchCommand.Hello(320, 4, null, null), WatchCodec.decode(mapOf(Key.CMD to u8(1), Key.PROTO_VERSION to u8(4))))
         assertEquals(null, (WatchCodec.decode(mapOf(Key.CMD to u8(1), Key.STATE to u8(9))) as WatchCommand.Hello).quickLaunch)
+    }
+
+    @Test
+    fun sessionListIsPackedIntoFewPagesInOrder() {
+        val hello = WatchCodec.decode(mapOf(Key.CMD to u8(1), Key.FLAGS to u8(Protocol.HelloFlag.SESSION_LIST))) as WatchCommand.Hello
+        assertEquals(true, hello.sessionList)
+        val sent = (0 until 20).map { WatchSession("20261224_11304${it}_abcdef", "Séance number $it", it % 16) }
+        val pages = WatchCodec.sessionListPages(sent)
+        assertEquals(true, pages.size <= 2)
+        val read = pages.flatMapIndexed { i, page ->
+            assertEquals(i, (page[Key.INDEX] as PebbleDictionaryItem.UInt8).value.toInt())
+            assertEquals(pages.size, (page[Key.TOTAL] as PebbleDictionaryItem.UInt8).value.toInt())
+            val data = (page[Key.DATA] as PebbleDictionaryItem.Bytes).value
+            assertEquals(true, data.size <= Protocol.SESSION_LIST_PAGE)
+            buildList {
+                var at = 0
+                while (at < data.size) {
+                    val idEnd = at + 3 + data[at + 1]
+                    val titleEnd = idEnd + data[at + 2]
+                    add(WatchSession(String(data, at + 3, idEnd - at - 3), String(data, idEnd, titleEnd - idEnd), data[at].toInt()))
+                    at = titleEnd
+                }
+            }
+        }
+        assertEquals(sent, read)
+        // Nothing to list is one message that says so.
+        val none = WatchCodec.sessionListPages(emptyList()).single()
+        assertEquals(0, (none[Key.TOTAL] as PebbleDictionaryItem.UInt8).value.toInt())
     }
 
     @Test

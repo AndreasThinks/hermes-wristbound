@@ -17,7 +17,8 @@ class ActionReceiver : BroadcastReceiver() {
         controller.scope.launch {
             try {
                 when (intent.action) {
-                    ACTION_PLAY -> controller.play(sessionId, messageId, speaker = false)
+                    ACTION_PLAY -> controller.playReplyOnWatch(sessionId, messageId, intent.getStringExtra(EXTRA_TEXT))
+                    ACTION_PLAY_HEADPHONES -> controller.playOnHeadphones(sessionId, messageId, intent.getStringExtra(EXTRA_TEXT))
                     ACTION_PLAY_SPEAKER -> controller.play(sessionId, messageId, speaker = true)
                     ACTION_OPEN_ON_WATCH -> controller.openReplyOnWatch(sessionId, messageId, intent.getStringExtra(EXTRA_TEXT))
                     ACTION_REPLY -> {
@@ -38,10 +39,11 @@ class ActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_PLAY = ReplyNotice.ACTION_PLAY
+        const val ACTION_PLAY_HEADPHONES = ReplyNotice.ACTION_PLAY_HEADPHONES
         const val ACTION_PLAY_SPEAKER = ReplyNotice.ACTION_PLAY_SPEAKER
         const val ACTION_OPEN_ON_WATCH = ReplyNotice.ACTION_OPEN_ON_WATCH
         const val ACTION_REPLY = ReplyNotice.ACTION_REPLY
-        /** For [ACTION_OPEN_ON_WATCH]: the notification's reply text, a fallback. */
+        /** For actions that can open the watchapp: the notification's reply text, a fallback. */
         const val EXTRA_TEXT = "text"
         const val EXTRA_SESSION = "session_id"
         const val EXTRA_MESSAGE = "message_id"

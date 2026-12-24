@@ -69,9 +69,9 @@ class Notifier(private val context: Context) {
      */
     fun reply(
         sessionId: String, messageId: String, title: String, text: String, private: Boolean, hasAudio: Boolean, silent: Boolean,
-        canReply: Boolean = true,
+        canReply: Boolean = true, headphones: Boolean = false,
     ): Boolean {
-        val notice = ReplyNotice.create(sessionId, messageId, title, text, private, hasAudio, canReply)
+        val notice = ReplyNotice.create(sessionId, messageId, title, text, private, hasAudio, canReply, headphones)
         val sender = Person.Builder().setName(notice.sender).setKey("hermes").setBot(true).build()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
             .setConversationTitle(notice.title)
@@ -90,9 +90,10 @@ class Notifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(openApp())
         for (item in notice.actions) {
-            // Open in Wristbound carries the reply text, for when the companion has been
+            // Actions that can open the watchapp carry the reply text, for when the companion has been
             // restarted since and Hermes cannot be reached to fetch it again.
-            val fallback = if (item.action == ReplyNotice.ACTION_OPEN_ON_WATCH && !private) text.take(FALLBACK_CHARS) else null
+            val opensWatch = item.action in setOf(ReplyNotice.ACTION_OPEN_ON_WATCH, ReplyNotice.ACTION_PLAY, ReplyNotice.ACTION_PLAY_HEADPHONES)
+            val fallback = if (opensWatch && !private) text.take(FALLBACK_CHARS) else null
             val b = NotificationCompat.Action.Builder(0, item.label, action(item.action, sessionId, messageId, fallback = fallback, mutable = item.textInput))
                 .setShowsUserInterface(item.showsUserInterface)
             if (item.textInput) {

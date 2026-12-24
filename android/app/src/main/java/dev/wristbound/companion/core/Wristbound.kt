@@ -78,12 +78,14 @@ class Wristbound private constructor(context: Context) {
     @Volatile private var textBudget = Protocol.DEFAULT_TEXT_BUDGET
     /** The open watchapp answers approvals itself (HELLO); otherwise they go to a notification. */
     @Volatile private var watchApproves = false
+    /** The open watchapp takes the session list in a few big messages (HELLO), not one per session. */
+    @Volatile private var watchTakesList = false
 
     /** An approval Hermes is waiting on, in a turn this phone runs. */
     private class OpenApproval(val sessionId: String, val title: String, val request: ApprovalRequest, val answer: (String) -> Boolean)
     private val approvals = ConcurrentHashMap<String, OpenApproval>()
     /** A reply "Open in Wristbound" asked for, shown once the watchapp says hello. */
-    private class PendingOpen(val sessionId: String, val messageId: String, val fallbackText: String?, val at: Long)
+    private class PendingOpen(val sessionId: String, val messageId: String, val fallbackText: String?, val at: Long, val play: Boolean)
     @Volatile private var pendingReply: PendingOpen? = null
     @Volatile private var helloSeen: CompletableDeferred<Unit>? = null
     private val launchMutex = Mutex()
@@ -95,7 +97,20 @@ class Wristbound private constructor(context: Context) {
     private val replies = object : LinkedHashMap<String, Reply>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Reply>?) = size > 128
     }
+    private val sessionList = SessionList(
+        load = { state.loadSessions()?.sessions },
+        save = { state.saveSessions(it) },
+        render = { rows ->
+            SessionMapper.visibleSessions(
+                rows, settings.showMessaging, state.lastSeen(), state.readOnly(), activeTurns.keys,
+                settings.allowMessagingReplies, settings.showAutomation,
+            )
+        },
+        send = ::sendSessionPages,
+    )
     private val inboxMutex = Mutex()
+    /** One Recent audio list goes out at a time, so two refreshes cannot mix their rows. */
+    private val audioSendMutex = Mutex()
     private val watchStream = WatchStream(scope, { watch.send(it) }) { id, reason -> Log.i(TAG, "watch speaker $id: $reason") }
     /** Watch-speaker PCM for the last few replies, so Replay does not decode again. */
     private val watchPcm = object : LinkedHashMap<String, Pair<ByteArray, String>>(4, 0.75f, true) {
@@ -228,6 +243,7 @@ class Wristbound private constructor(context: Context) {
             is WatchCommand.Hello -> {
                 textBudget = cmd.textBudget.coerceIn(64, 4000)
                 watchApproves = cmd.approvals
+                watchTakesList = cmd.sessionList
                 petDisplay = cmd.pet
                 petSent = null
                 if (cmd.protoVersion != Protocol.VERSION) {
@@ -247,17 +263,19 @@ class Wristbound private constructor(context: Context) {
                 pendingReply?.let { open ->
                     pendingReply = null
                     if (System.currentTimeMillis() - open.at < PENDING_OPEN_MS) {
-                        sendReplyToWatch(open.sessionId, open.messageId, open.fallbackText, open = true)
+                        sendReplyToWatch(open.sessionId, open.messageId, open.fallbackText, open = true, play = open.play)
                     }
                 }
-                pushSessions(cachedFirst = true)
+                // Everything saved goes first; Hermes can take seconds to answer.
+                val shown = showSavedSessions()
                 // The saved list only: the watch asks for a refresh when Recent audio is opened.
                 sendAudioPages(state.loadAudio())
                 // A question still waiting: the watch takes it over from the notification.
                 approvals.values.forEach { showApproval(it) }
                 helloSeen?.complete(Unit)
+                if (shown) refreshSessions(shown = true) else pushSessions()
             }
-            WatchCommand.ListSessions -> pushSessions(cachedFirst = true)
+            WatchCommand.ListSessions -> pushSessions(savedFirst = true)
             is WatchCommand.OpenSession -> openSession(cmd.sessionId)
             is WatchCommand.Send -> submit(cmd.sessionId, cmd.text)
             is WatchCommand.NewSession -> newSession(cmd.text)
@@ -296,7 +314,7 @@ class Wristbound private constructor(context: Context) {
     private suspend fun fetchSessions(api: HermesApi, forList: Boolean = false): List<HermesSession> {
         val exclude = if (forList && !settings.showAutomation) HermesSession.AUTOMATION_SOURCES else emptyList()
         val sessions = try {
-            api.listSessions(100, exclude).also { recordBackend(null) }
+            api.listSessions(CHECK_SESSIONS, exclude).also { recordBackend(null) }
         } catch (e: IOException) {
             recordBackend(e)
             throw e
@@ -307,45 +325,78 @@ class Wristbound private constructor(context: Context) {
     }
 
     /**
-     * Send the session list. With [cachedFirst] (the watch asked for it) the saved list goes
-     * first, so the watch shows it at once instead of waiting on Hermes; Hermes' list follows
-     * only if it differs, so an unchanged list is not sent over Bluetooth twice.
+     * Refresh the watch's session list from Hermes. With [savedFirst] (the watch asked for it) the
+     * saved list goes first, so the watch shows it at once instead of waiting on Hermes; Hermes'
+     * list follows only if it differs, so an unchanged list is not sent over Bluetooth twice.
      */
-    suspend fun pushSessions(cachedFirst: Boolean = false) {
-        val api = api()
-        if (api == null) {
+    suspend fun pushSessions(savedFirst: Boolean = false) {
+        if (api() == null) {
             watch.send(WatchCodec.status(Protocol.Conn.NOT_CONFIGURED, "Set up phone app"))
-            sendSessionPages(emptyList())
+            sessionList.pushEmpty()
             return
         }
-        val shown = if (cachedFirst) state.loadSessions()?.sessions?.also { sendSessionPages(it) } else null
-        try {
-            val visible = SessionMapper.visibleSessions(
-                fetchSessions(api, forList = true), settings.showMessaging, state.lastSeen(), state.readOnly(), activeTurns.keys,
-                settings.allowMessagingReplies, settings.showAutomation,
-            )
-            state.saveSessions(visible)
-            watch.send(WatchCodec.status(Protocol.Conn.OK, ""))
-            if (visible != shown) sendSessionPages(visible)
+        refreshSessions(shown = savedFirst && showSavedSessions())
+    }
+
+    /** Send the saved list, if there is one. */
+    private suspend fun showSavedSessions(): Boolean {
+        if (api() == null || !sessionList.hasSaved()) return false
+        sessionList.push(force = true)
+        return true
+    }
+
+    /** Fetch Hermes' list and send it. [shown] means the watch has just had the saved one. */
+    private suspend fun refreshSessions(shown: Boolean) {
+        val status = try {
+            fetchWatchSessions()
+            WatchCodec.status(Protocol.Conn.OK, "")
         } catch (e: HermesHttpException) {
-            watch.send(WatchCodec.status(if (e.isAuth) Protocol.Conn.AUTH_ERROR else Protocol.Conn.ERROR, e.message.orEmpty()))
-            if (shown == null) sendSessionPages(state.loadSessions()?.sessions.orEmpty())
+            WatchCodec.status(if (e.isAuth) Protocol.Conn.AUTH_ERROR else Protocol.Conn.ERROR, e.message.orEmpty())
         } catch (e: HermesProtocolException) {
             Log.w(TAG, "unreadable session list", e)
-            watch.send(WatchCodec.status(Protocol.Conn.ERROR, "Hermes sent bad data"))
-            if (shown == null) sendSessionPages(state.loadSessions()?.sessions.orEmpty())
+            WatchCodec.status(Protocol.Conn.ERROR, "Hermes sent bad data")
         } catch (e: IOException) {
-            val cached = state.loadSessions()
-            watch.send(WatchCodec.status(Protocol.Conn.OFFLINE, if (cached != null) "Offline - cached" else "Hermes offline"))
-            if (shown == null) sendSessionPages(cached?.sessions.orEmpty())
+            WatchCodec.status(Protocol.Conn.OFFLINE, if (sessionList.hasSaved()) "Offline - cached" else "Hermes offline")
+        }
+        watch.send(status)
+        sessionList.push(force = !shown)
+    }
+
+    /** Fetch the sessions the watch lists and save them for the next time it asks. */
+    private suspend fun fetchWatchSessions() {
+        val api = api() ?: throw IOException("not configured")
+        val request = sessionList.request()
+        sessionList.store(request, listed(fetchSessions(api, forList = true)))
+    }
+
+    private fun listed(rows: List<HermesSession>) =
+        SessionMapper.listed(rows, settings.showMessaging, settings.showAutomation)
+
+    /**
+     * Keep the saved list current from a background check's [rows], so it is right the moment the
+     * watchapp opens. A check covers every kind of session: when others crowd the watch's chats
+     * out of it, the list is fetched on its own, but only if something [moved].
+     */
+    private suspend fun saveFromCheck(request: Long, rows: List<HermesSession>, moved: Boolean) {
+        val listed = listed(rows)
+        if (listed.size == Protocol.MAX_SESSIONS || rows.size < CHECK_SESSIONS) {
+            sessionList.store(request, listed)
+        } else if (moved || !sessionList.hasSaved()) {
+            try {
+                fetchWatchSessions()
+            } catch (e: IOException) {
+                Log.d(TAG, "session list refresh failed: ${e.message}")
+            }
         }
     }
 
-    private suspend fun sendSessionPages(sessions: List<WatchSession>) {
-        val pages = if (sessions.isEmpty()) listOf(WatchCodec.sessionPage(0, 0, null))
-        else sessions.mapIndexed { i, s -> WatchCodec.sessionPage(i, sessions.size, s) }
-        watch.sendAll(pages)
-    }
+    private suspend fun sendSessionPages(sessions: List<WatchSession>): Boolean = watch.sendAll(
+        when {
+            watchTakesList -> WatchCodec.sessionListPages(sessions)
+            sessions.isEmpty() -> listOf(WatchCodec.sessionPage(0, 0, null))
+            else -> sessions.mapIndexed { i, s -> WatchCodec.sessionPage(i, sessions.size, s) }
+        },
+    )
 
     private suspend fun openSession(sessionId: String) {
         state.openSessionId = sessionId
@@ -449,7 +500,7 @@ class Wristbound private constructor(context: Context) {
             val isNew = !state.isHeard(item.messageId) && item.timestamp > (seen[item.sessionId] ?: 0.0) + 0.001
             WatchCodec.audioPage(i, visible.size, item, isNew)
         }
-        watch.sendAll(pages)
+        audioSendMutex.withLock { watch.sendAll(pages) }
     }
 
     // -- submissions ----------------------------------------------------------------------------
@@ -578,6 +629,7 @@ class Wristbound private constructor(context: Context) {
         job.invokeOnCompletion {
             mood.turnEnded(moodKey, failed = false, replied = false) // cancelled before the end
             activeTurns.values.removeAll { it === job }
+            if (watchOpen) scope.launch { sessionList.push() } // no longer working
             refreshService()
         }
         activeTurns[key] = job
@@ -695,7 +747,7 @@ class Wristbound private constructor(context: Context) {
         postNative = { reply ->
             val canReply = SessionMapper.replyRefusal(sessionsById[reply.sessionId], settings.allowMessagingReplies) == null
             notifier.reply(reply.sessionId, reply.messageId, reply.title, reply.text,
-                settings.privatePreviews, reply.hasAudio, reply.silent, canReply)
+                settings.privatePreviews, reply.hasAudio, reply.silent, canReply, playback.hasPrivateOutput())
         },
         prepareWatch = { settings.openForAlerts && launchForAlert() },
     ).deliver(alert)
@@ -703,7 +755,7 @@ class Wristbound private constructor(context: Context) {
     /** Show one reply as a card on the watch. True when the watch acknowledged it. */
     private suspend fun sendReplyToWatch(
         sessionId: String, messageId: String, fallbackText: String? = null, hasAudio: Boolean? = null,
-        requested: Boolean = false, open: Boolean = false,
+        requested: Boolean = false, open: Boolean = false, play: Boolean = false,
     ): Boolean {
         val reply = replyFor(sessionId, messageId)
         val text = reply?.text ?: fallbackText?.let(Text::forWatch) ?: return false
@@ -712,6 +764,7 @@ class Wristbound private constructor(context: Context) {
         var flags = if (audio) Protocol.MessageFlag.HAS_AUDIO else 0
         if (requested) flags = flags or Protocol.MessageFlag.REQUESTED
         if (open) flags = flags or Protocol.MessageFlag.OPEN
+        if (open && play && audio) flags = flags or Protocol.MessageFlag.PLAY
         return watch.send(WatchCodec.reply(sessionId, title, WatchMessage(messageId, Protocol.Role.ASSISTANT, flags, text), textBudget))
     }
 
@@ -723,8 +776,34 @@ class Wristbound private constructor(context: Context) {
     suspend fun openReplyOnWatch(sessionId: String, messageId: String, fallbackText: String? = null) {
         state.openSessionId = sessionId
         if (watchOpen && sendReplyToWatch(sessionId, messageId, fallbackText, open = true)) return
-        pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis())
+        pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis(), play = false)
         if (!watch.startApp()) Log.w(TAG, "could not start the watchapp for Open in Wristbound")
+    }
+
+    /**
+     * Notification action "Play on watch", usually pressed on the Pebble itself: open the watchapp at
+     * this reply and play it there. The watch picks the route: its own speaker where it has one,
+     * otherwise the phone's headphones. If the watchapp cannot be started, the phone plays it on
+     * headphones as before.
+     */
+    /**
+     * Notification action "Play on headphones", offered while the phone had headphones. If they
+     * have gone since, nothing plays out loud: the reply opens on the watch to pick another route.
+     */
+    suspend fun playOnHeadphones(sessionId: String, messageId: String, fallbackText: String? = null) {
+        if (playback.hasPrivateOutput()) play(sessionId, messageId, speaker = false)
+        else openReplyOnWatch(sessionId, messageId, fallbackText)
+    }
+
+    suspend fun playReplyOnWatch(sessionId: String, messageId: String, fallbackText: String? = null) {
+        state.openSessionId = sessionId
+        if (watchOpen && sendReplyToWatch(sessionId, messageId, fallbackText, open = true, play = true)) return
+        pendingReply = PendingOpen(sessionId, messageId, fallbackText, System.currentTimeMillis(), play = true)
+        if (!watch.startApp()) {
+            Log.w(TAG, "could not start the watchapp for Play on watch; playing on the phone")
+            pendingReply = null
+            play(sessionId, messageId, speaker = false)
+        }
     }
 
     /**
@@ -935,6 +1014,7 @@ class Wristbound private constructor(context: Context) {
      */
     suspend fun pollOnce(followUp: Boolean = true) = pollMutex.withLock {
         val api = api() ?: return@withLock
+        val request = sessionList.request()
         val sessions = try {
             fetchSessions(api)
         } catch (e: IOException) {
@@ -942,6 +1022,9 @@ class Wristbound private constructor(context: Context) {
             return@withLock
         }
         settings.lastCheckAt = System.currentTimeMillis()
+        // Before the alerts: one of them may open the watchapp, which shows the saved list.
+        val cursors = state.pollCursors
+        saveFromCheck(request, sessions, moved = cursors == null || sessions.any { it.activity > (cursors.sessions[it.id] ?: cursors.since) })
         val moved = alerts.poll(sessions, busy = { activeTurns.containsKey(it) }) { id ->
             api.recentMessages(id, 20).also {
                 rememberReplies(it)
@@ -949,8 +1032,9 @@ class Wristbound private constructor(context: Context) {
             }
         }
         if (followUp) followUpForVoice()
+        if (watchOpen) sessionList.push()
         if (moved.isNotEmpty() && watchOpen) {
-            pushSessions()
+            watch.send(WatchCodec.status(Protocol.Conn.OK, ""))
             state.openSessionId?.let { open -> if (open in moved) pushMessages(open) }
         }
     }
@@ -1103,6 +1187,8 @@ class Wristbound private constructor(context: Context) {
         /** Hermes broadcasts this when the active pet is swapped or redrawn. */
         const val PET_CHANGED = "pet.changed"
         private const val TAG = "Wristbound"
+        /** Sessions asked for at once: the most the dashboard gives. */
+        private const val CHECK_SESSIONS = 100
         private const val DUPLICATE_WINDOW_MS = 15_000L
         /** How long an Open in Wristbound waits for the watchapp to start before it is dropped. */
         private const val PENDING_OPEN_MS = 60_000L

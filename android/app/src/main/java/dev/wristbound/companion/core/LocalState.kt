@@ -2,6 +2,7 @@ package dev.wristbound.companion.core
 
 import android.content.Context
 import dev.wristbound.companion.hermes.HermesHttp
+import dev.wristbound.companion.hermes.HermesSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -94,16 +95,16 @@ class LocalState(context: Context) : AlertStore {
     // -- watch cache --------------------------------------------------------------------------
 
     @Serializable
-    data class CachedSessions(val fetchedAt: Long, val sessions: List<WatchSession>)
+    data class CachedSessions(val fetchedAt: Long, val sessions: List<HermesSession>)
 
     @Serializable
     data class CachedMessages(val fetchedAt: Long, val title: String, val messages: List<WatchMessage>)
 
-    fun saveSessions(sessions: List<WatchSession>) =
-        write("sessions.json", json.encodeToString(CachedSessions.serializer(), CachedSessions(now(), sessions)))
+    fun saveSessions(sessions: List<HermesSession>) =
+        write(SESSIONS_FILE, json.encodeToString(CachedSessions.serializer(), CachedSessions(now(), sessions)))
 
     fun loadSessions(): CachedSessions? =
-        read("sessions.json")?.let { runCatching { json.decodeFromString(CachedSessions.serializer(), it) }.getOrNull() }
+        read(SESSIONS_FILE)?.let { runCatching { json.decodeFromString(CachedSessions.serializer(), it) }.getOrNull() }
 
     fun saveMessages(sessionId: String, title: String, messages: List<WatchMessage>) {
         write(messagesFile(sessionId), json.encodeToString(CachedMessages.serializer(), CachedMessages(now(), title, messages)))
@@ -165,6 +166,8 @@ class LocalState(context: Context) : AlertStore {
 
     private companion object {
         const val MAX_SEEN = 200
+        /** Until 0.6.22 "sessions.json" held rows already made for the watch. */
+        const val SESSIONS_FILE = "session_rows.json"
         const val MAX_NOTIFIED = 1000
         const val MAX_CACHED_SESSIONS = 10
     }

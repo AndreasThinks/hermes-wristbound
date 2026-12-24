@@ -19,6 +19,7 @@ sealed class WatchCommand {
         val approvals: Boolean = false,
         /** How this watch draws the pet, or null when it cannot (aplite, or an older watchapp). */
         val pet: PetDisplay? = null,
+        val sessionList: Boolean = false,
     ) : WatchCommand()
     data object ListSessions : WatchCommand()
     data class OpenSession(val sessionId: String) : WatchCommand()
@@ -66,6 +67,7 @@ object WatchCodec {
                 quickLaunch = int(Key.STATE)?.takeIf { it in 0 until Protocol.QuickLaunch.COUNT },
                 sessionId = str(Key.SESSION_ID)?.takeIf { it.isNotEmpty() },
                 approvals = ((int(Key.FLAGS) ?: 0) and Protocol.HelloFlag.APPROVALS) != 0,
+                sessionList = ((int(Key.FLAGS) ?: 0) and Protocol.HelloFlag.SESSION_LIST) != 0,
                 pet = if (((int(Key.FLAGS) ?: 0) and Protocol.HelloFlag.PET) == 0) null else {
                     val box = int(Key.INDEX) ?: 0
                     val bits = int(Key.TOTAL) ?: 0
@@ -131,6 +133,35 @@ object WatchCodec {
             put(Key.SESSION_ID, text(session.id, Protocol.SESSION_ID_BUDGET))
             put(Key.TITLE, text(session.title, Protocol.TITLE_BUDGET))
             put(Key.FLAGS, u8(session.flags))
+        }
+    }
+
+    /**
+     * The whole session list in as few messages as it takes. Each session is flags, id length and
+     * title length (one byte each), then the id and the title; none is split across pages.
+     */
+    fun sessionListPages(sessions: List<WatchSession>): List<PebbleDictionary> {
+        val pages = mutableListOf<ByteArray>()
+        var page = ByteArray(0)
+        for (s in sessions) {
+            val id = Text.fit(s.id, Protocol.SESSION_ID_BUDGET).first.toByteArray()
+            val title = Text.fit(s.title, Protocol.TITLE_BUDGET).first.toByteArray()
+            val row = byteArrayOf(s.flags.toByte(), id.size.toByte(), title.size.toByte()) + id + title
+            if (page.size + row.size > Protocol.SESSION_LIST_PAGE) {
+                pages += page
+                page = ByteArray(0)
+            }
+            page += row
+        }
+        if (page.isNotEmpty()) pages += page
+        if (pages.isEmpty()) return listOf(mapOf(Key.TYPE to u8(Protocol.Type.SESSION_LIST), Key.INDEX to u8(0), Key.TOTAL to u8(0)))
+        return pages.mapIndexed { i, data ->
+            mapOf(
+                Key.TYPE to u8(Protocol.Type.SESSION_LIST),
+                Key.INDEX to u8(i),
+                Key.TOTAL to u8(pages.size),
+                Key.DATA to PebbleDictionaryItem.Bytes(data),
+            )
         }
     }
 

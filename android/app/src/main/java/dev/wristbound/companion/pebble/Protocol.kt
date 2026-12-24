@@ -79,6 +79,8 @@ object Protocol {
         const val PET = 15
         /** One piece of a pet animation: INDEX (PetState), OFFSET, TOTAL (animation bytes), DATA. */
         const val PET_DATA = 16
+        /** Several sessions at once: INDEX (page), TOTAL (pages; 0 = no sessions), DATA. */
+        const val SESSION_LIST = 17
     }
 
     /** HELLO Flags: what the watchapp can do. */
@@ -87,6 +89,8 @@ object Protocol {
         const val APPROVALS = 1
         /** It can show the pet home screen; INDEX, TOTAL and LENGTH then say how to draw for it. */
         const val PET = 2
+        /** It takes sessions as SESSION_LIST pages (not aplite: no room). */
+        const val SESSION_LIST = 4
     }
 
     /** CONFIG Flags. */
@@ -159,6 +163,8 @@ object Protocol {
         const val REQUESTED = 8
         /** A REPLY the user asked to open ("Open in Wristbound"): open its conversation at once. */
         const val OPEN = 16
+        /** With [OPEN]: the user pressed "Play on watch" on the notification, so play it on the watch too. */
+        const val PLAY = 32
     }
 
     /** Watch speaker PCM formats (the SDK's SpeakerPcmFormat). */
@@ -178,6 +184,8 @@ object Protocol {
     const val SESSION_ID_BUDGET = 71
     const val MESSAGE_ID_BUDGET = 39
     const val MAX_SESSIONS = 20
+    /** DATA bytes in one SESSION_LIST page; every watch that takes them has an inbox over 1,700. */
+    const val SESSION_LIST_PAGE = 1000
     const val MAX_MESSAGES = 12
     /** Recent audio items sent to the watch; aplite keeps fewer (watch/src/c/model.h). */
     const val MAX_AUDIO = 15

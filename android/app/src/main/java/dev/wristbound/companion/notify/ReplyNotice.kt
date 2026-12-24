@@ -11,6 +11,7 @@ data class ReplyNotice(val key: String, val title: String, val body: String, val
     }
     companion object {
         const val ACTION_PLAY = "dev.wristbound.companion.PLAY"
+        const val ACTION_PLAY_HEADPHONES = "dev.wristbound.companion.PLAY_HEADPHONES"
         const val ACTION_PLAY_SPEAKER = "dev.wristbound.companion.PLAY_SPEAKER"
         const val ACTION_OPEN_ON_WATCH = "dev.wristbound.companion.OPEN_ON_WATCH"
         const val ACTION_REPLY = "dev.wristbound.companion.REPLY"
@@ -22,10 +23,14 @@ data class ReplyNotice(val key: String, val title: String, val body: String, val
         /** The notification tag for one reply; the same for its text and late-audio versions. */
         fun keyFor(sessionId: String, messageId: String) = "${sessionId.length}:$sessionId$messageId"
 
-        /** [canReply] is false where Hermes would refuse a reply (a messaging session with replies off). */
+        /**
+         * [canReply] is false where Hermes would refuse a reply (a messaging session with replies off).
+         * [headphones]: the phone has headphones connected as the notification is posted, so playing
+         * on them is offered first.
+         */
         fun create(
             sessionId: String, messageId: String, title: String, text: String, private: Boolean, audio: Boolean,
-            canReply: Boolean = true,
+            canReply: Boolean = true, headphones: Boolean = false,
         ): ReplyNotice {
             val preview = if (private) "" else Text.forSpeech(Text.forWatch(text)).trim()
             // Put availability first: the native watch preview can truncate long reply text.
@@ -36,12 +41,13 @@ data class ReplyNotice(val key: String, val title: String, val body: String, val
             val heading = if (conversation.isBlank() || conversation == "Wristbound") "Wristbound"
                 else "Wristbound · $conversation"
             // The Pebble lists actions in this order: answering comes first, then opening the
-            // conversation in the watchapp, then playback.
+            // conversation in the watchapp, then playback: headphones first while there are some.
             val actions = buildList {
                 if (canReply) add(Action(ACTION_REPLY, "Reply", textInput = true))
                 add(Action(ACTION_OPEN_ON_WATCH, "Open in Wristbound"))
                 if (audio) {
-                    add(Action(ACTION_PLAY, "Play audio"))
+                    if (headphones) add(Action(ACTION_PLAY_HEADPHONES, "Play on headphones"))
+                    add(Action(ACTION_PLAY, "Play on watch"))
                     add(Action(ACTION_PLAY_SPEAKER, "Play on phone speaker"))
                 }
             }
