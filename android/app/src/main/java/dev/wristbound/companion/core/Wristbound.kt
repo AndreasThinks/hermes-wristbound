@@ -684,7 +684,7 @@ class Wristbound private constructor(context: Context) {
         postNative = { reply ->
             val canReply = SessionMapper.replyRefusal(sessionsById[reply.sessionId], settings.allowMessagingReplies) == null
             notifier.reply(reply.sessionId, reply.messageId, reply.title, reply.text,
-                settings.privatePreviews, reply.hasAudio, reply.silent, canReply)
+                settings.privatePreviews, reply.hasAudio, reply.silent, canReply, playback.hasPrivateOutput())
         },
         prepareWatch = { settings.openForAlerts && launchForAlert() },
     ).deliver(alert)
@@ -723,6 +723,15 @@ class Wristbound private constructor(context: Context) {
      * otherwise the phone's headphones. If the watchapp cannot be started, the phone plays it on
      * headphones as before.
      */
+    /**
+     * Notification action "Play on headphones", offered while the phone had headphones. If they
+     * have gone since, nothing plays out loud: the reply opens on the watch to pick another route.
+     */
+    suspend fun playOnHeadphones(sessionId: String, messageId: String, fallbackText: String? = null) {
+        if (playback.hasPrivateOutput()) play(sessionId, messageId, speaker = false)
+        else openReplyOnWatch(sessionId, messageId, fallbackText)
+    }
+
     suspend fun playReplyOnWatch(sessionId: String, messageId: String, fallbackText: String? = null) {
         state.openSessionId = sessionId
         if (watchOpen && sendReplyToWatch(sessionId, messageId, fallbackText, open = true, play = true)) return
