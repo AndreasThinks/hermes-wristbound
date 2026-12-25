@@ -46,7 +46,7 @@ Any watch face or app that shows plugin data, such as Pebble's Dashboard or a fa
 | --- | --- |
 | `hermes/watch` → `state` | **Idle**, **Working**, or **Waiting** (on you: an approval or a question) |
 | `hermes/watch` → `unread` | Chats with something you have not read, by Hermes' own read marks. Scheduled jobs are left out |
-| `hermes/watch` → `reply` | The start of the latest reply, up to 100 characters |
+| `hermes/watch` → `reply` | The start of the latest reply, up to 400 characters (cut at a word) |
 | `hermes/approvals` → `command` | What Hermes wants to do, one entry per pending approval, oldest first |
 
 ![Hermes in Pebble's Dashboard app (readings, then buttons) and in the Complication Face demo](../docs/screenshots/index-watch-data.png)

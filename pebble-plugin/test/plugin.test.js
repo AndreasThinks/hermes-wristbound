@@ -542,7 +542,7 @@ test('hermes/watch gives unread count, state and the start of the latest reply',
     { id: 's-repo', title: 'Repo', source: 'cli', unread: false },
     { id: 's-hidden', title: 'Hidden', source: 'gui', hidden: true, unread: true },
   ];
-  const long = '## Done\n\n**All** the [shopping](https://x.example) is `sorted` MEDIA:/a.ogg ' + 'and more words '.repeat(20);
+  const long = '## Done\n\n**All** the [shopping](https://x.example) is `sorted` MEDIA:/a.ogg ' + 'and more words '.repeat(40);
   const f = fixture({
     routes: { 'GET /api/sessions': () => json({ sessions: rows }), [MESSAGES]: () => json({ messages: [{ id: 1, role: 'assistant', content: long }] }) },
     gateway: live(['s-repo', 'idle'], ['s-groceries', 'working']),
@@ -554,7 +554,7 @@ test('hermes/watch gives unread count, state and the start of the latest reply',
   assert.deepEqual(p.unread, { numericValue: { value: 1, min: 0 }, shortText: { text: '1' }, longText: { text: '1 unread' } });
   assert.equal(p.state.shortText.text, 'Working');
   assert.match(p.reply.longText.text, /^Done All the shopping is sorted and more .*\.\.\.$/);
-  assert.ok(p.reply.longText.text.length <= 100);
+  assert.ok(p.reply.longText.text.length <= 400);
 });
 
 test('hermes/watch: waiting outranks working, and no live chats is idle', async () => {
