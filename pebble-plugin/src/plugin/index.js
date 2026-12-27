@@ -26,7 +26,8 @@ var TIMEOUTS = { ready: 10000, call: 15000, submit: 20000, read: 6000 }; // read
 var SHOWN_MIN_MS = 2000;
 var CONTINUE_REPEAT_MS = 15000;
 var MAX_WAITING_CHATS = 8;
-var REPLY_PREVIEW = 100;
+// Long enough to fill a watch screen; a face shows what fits and cuts the rest itself.
+var REPLY_PREVIEW = 400;
 var COMMAND_PREVIEW = 160;
 // The companion Hermes plugin (hermes-plugin/wristbound-voice) that speaks replies on request.
 var VOICE_PLUGIN = 'wristbound-voice';

@@ -74,6 +74,19 @@ def test_tag_must_match_android_version():
         plan("v0.6.12", False, False, VERSIONS, store([], []))
 
 
+def test_index_only_tag_matches_plugin_without_bumping_android():
+    out = plan("index-v0.1.8", False, True, VERSIONS, store(["0.6.9"], ["0.1.7"]))
+    assert out["android"] == "0.6.13"
+    assert out["plugin_publish"] == "true"
+    assert out["watch_publish"] == "false"
+
+
+@pytest.mark.parametrize("tag", ["index-v0.1.7", "index-v0.1.8-extra", "v0.6.13-extra"])
+def test_component_tag_must_match_exactly(tag):
+    with pytest.raises(PlanError, match="does not match"):
+        plan(tag, False, False, VERSIONS, store([], []))
+
+
 def test_unreachable_store_fails_closed():
     def down(listing_id):
         raise OSError("timed out")
