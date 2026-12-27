@@ -4,7 +4,7 @@ Usage: python release_plan.py <tag> <prerelease true|false> <publish_store true|
 
 The release source is a checkout of the release tag (default: the current directory). It is
 kept apart from this script so a tag made before the script existed can still be rebuilt. Reads every part's version, checks the tag
-matches the Android versionName, and decides which Pebble Store listings need this release by
+matches the Android versionName or the Index-only package version, and decides which Pebble Store listings need this release by
 asking the Store which versions it already lists, not by trusting the previous tag: a previous
 release whose Store job failed or was skipped, or that was a prerelease, leaves the listing
 behind. Writes key=value lines to $GITHUB_OUTPUT (or stdout) and exits 1 on a release that
@@ -65,10 +65,11 @@ def needs_store(listing: dict, uuid: str, version: str) -> bool:
 
 
 def plan(tag: str, prerelease: bool, publish_store: bool, versions: dict[str, str], fetch=fetch_listing) -> dict[str, str]:
-    if tag != "v" + versions["android"]:
+    # Index-only releases keep the unchanged Android version and its existing tag intact.
+    if tag not in {"v" + versions["android"], "index-v" + versions["plugin"]}:
         raise PlanError(
-            f"tag {tag} does not match the Android versionName {versions['android']}; "
-            "bump android/app/build.gradle.kts or retag"
+            f"tag {tag} does not match the Android versionName {versions['android']} "
+            f"or Index version index-v{versions['plugin']}; bump the changed component or retag"
         )
     store = publish_store and not prerelease
     out = {k: versions[k] for k in ("watch", "plugin", "android", "voice")}
