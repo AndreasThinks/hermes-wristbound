@@ -115,6 +115,12 @@ The Index plugin runs inside the Pebble phone app, on Android or iOS, and makes 
 
 The token does not expire and opens the whole dashboard, so keep it secret; change it and restart the dashboard to revoke it. See the [plugin README](../pebble-plugin/README.md) for destinations, starting a fresh session by voice, and [compatibility notes](../pebble-plugin/compatibility/README.md).
 
+### Terminal Dogma and other ways to connect
+
+For a read-only display, follow the plugin sign-in steps above, then [set up Terminal Dogma](https://github.com/AndreasThinks/terminal-dogma/blob/main/docs/GUIDE.md#hermes-optional) on Pebble Time 2. You can skip the Android companion and voice plugin. [Preview the screens](https://andreasthinks.github.io/terminal-dogma/#hermes).
+
+If you prefer to send ring recordings through Telegram, [Ringbearer](https://github.com/MDB4241/ringbearer) is a separate alternative. Assign each recording gesture to only one route so the agent does not receive the same request twice.
+
 ## 8. Voice replies (voice plugin)
 
 With the voice plugin on your Hermes host and **Reply with voice** ticked in the Index plugin, Hermes answers each message you dictate to Index with a spoken reply, using your own Hermes text-to-speech, and the watch buzzes once with **Play**.

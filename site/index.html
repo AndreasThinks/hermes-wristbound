@@ -48,7 +48,7 @@
 
     <section id="parts" class="band">
       <p class="label">One product, three parts</p>
-      <h2>Each works alone. Together, Hermes talks back.</h2>
+      <h2>Start with the watch app or the Index plugin. Add the voice plugin for spoken replies.</h2>
       <div class="parts">
         <article class="part">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 2h8v3H8zM8 19h8v3H8zM6 5h12v2H6zM6 17h12v2H6zM5 7h2v10H5zM17 7h2v10h-2zM19 10h1v4h-1zM9 11h1v2H9zM11 9h1v6h-1zM13 10h1v4h-1z"/></svg>
@@ -114,6 +114,20 @@
     </section>
 
     <section id="faces" class="band">
+      <p class="label">Terminal Dogma · Pebble Time 2</p>
+      <h2>Hermes, without opening an app.</h2>
+      <p class="note">The MAGI indicator tells you when Hermes is working. An unread reply takes the place of the local time label. If Hermes needs approval, the command replaces the NERV logo. Shake for the full status screen.</p>
+      <div class="screens dogma">
+        <figure><div class="bezel wide"><img loading="lazy" width="200" height="228" src="assets/screens/dogma-working.png" alt="Cyan MAGI indicator while Hermes works"></div><figcaption>Working</figcaption></figure>
+        <figure><div class="bezel wide"><img loading="lazy" width="200" height="228" src="assets/screens/dogma-reply.png" alt="Unread reply with a train departure time"></div><figcaption>Reply preview</figcaption></figure>
+        <figure><div class="bezel wide"><img loading="lazy" width="200" height="228" src="assets/screens/dogma-approval.png" alt="A pending git status request replaces the NERV logo"></div><figcaption>Approval needed</figcaption></figure>
+        <figure><div class="bezel wide"><img loading="lazy" width="200" height="228" src="assets/screens/dogma-dashboard.png" alt="Shake screen with agent state and pending request"></div><figcaption>Hermes status</figcaption></figure>
+      </div>
+      <p class="caption">Time 2 emulator with sample data. The watchface is read-only. Answer requests in Dashboard, Index or Wristbound.</p>
+      <p class="note">Install <a href="https://apps.repebble.com/77caeb14dc3f4d3c8367ab82">Hermes for Index</a> in the Pebble phone app and sign in with your dashboard session token. In <a href="https://apps.repebble.com/83a45005b95f438590f63b26">Terminal Dogma</a>, enable <b>Hermes agent</b>, allow ReadHermes and set <b>Shake to show</b> to Hermes status. No Android companion needed. The face works without Hermes, too.</p>
+      <p class="note"><a href="https://andreasthinks.github.io/terminal-dogma/#hermes">Explore Terminal Dogma</a> · <a href="https://github.com/AndreasThinks/terminal-dogma/blob/main/docs/GUIDE.md#hermes-optional">Watchface setup</a></p>
+    </section>
+    <section class="band">
       <p class="label">On your watch face</p>
       <h2>Hermes on the faces you already use.</h2>
       <p class="note">The Index plugin shares Hermes with any watch face or app that shows Pebble plugin data, such as Pebble's Dashboard: whether it is idle, working or waiting on you, how many chats are unread, the start of the latest reply, and what it wants you to approve.</p>
@@ -123,7 +137,7 @@
         <figure><div class="bezel wide"><img src="assets/screens/face-complications.png" alt="A watch face showing the time, with 1 unread and Waiting from Hermes in two circles" width="200" height="228"></div><figcaption>On a face</figcaption></figure>
       </div>
       <p class="caption">Pebble Time 2 emulator against a simulated Hermes.</p>
-      <p class="note"><b>Approve</b> allows one step, once. <b>Deny</b> refuses it. <b>Continue last chat</b> tells your most recent chat to carry on. If the watch has not been given the approval yet, the first press only brings it up and a second press answers it.</p>
+      <p class="note">In Pebble’s Dashboard, <b>Approve</b> allows one step, once. <b>Deny</b> refuses it. <b>Continue last chat</b> tells your most recent chat to carry on. If the watch has not been given the approval yet, the first press only brings it up and a second press answers it.</p>
       <p class="note">Plugins cannot push, so readings refresh every one to two minutes. For an alert within seconds of a reply, use the watch app. <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/pebble-plugin/README.md#on-your-watch-face">Set up your watch face</a></p>
     </section>
 
@@ -154,10 +168,12 @@
       <p class="label">Pick your setup</p>
       <h2>Start with the part you want.</h2>
       <div class="setup">
+        <div class="row"><p><b>Just the watchface</b>Pebble Time 2. No agent required.</p><p class="need"><a href="https://apps.repebble.com/83a45005b95f438590f63b26">Terminal Dogma</a></p></div>
         <div class="row"><p><b>Hermes on the watch</b>Sessions, replies, audio and approvals.</p><p class="need">Watch app + Android companion</p></div>
         <div class="row"><p><b>Talk to Hermes from Index</b>On Android or iOS.</p><p class="need">Index plugin</p></div>
-        <div class="row"><p><b>Hermes on your watch face</b>Status, unread chats, the latest reply and approvals.</p><p class="need">Index plugin</p></div>
-        <div class="row v"><p><b>Spoken answers on the wrist</b>Say it to Index, play the answer from the watch.</p><p class="need">All three</p></div>
+        <div class="row"><p><b>Hermes on your watch face</b>Read-only status and reply previews.</p><p class="need"><a href="#faces">Terminal Dogma + Index plugin</a></p></div>
+        <div class="row v"><p><b>Spoken answers on the wrist</b>Say it to Index, play the answer from the watch.</p><p class="need">Watch app + Android companion, Index plugin and voice plugin</p></div>
+        <div class="row"><p><b>Send ring recordings via Telegram</b>Use one route per gesture to avoid duplicate requests.</p><p class="need"><a href="https://github.com/MDB4241/ringbearer">Ringbearer</a> instead of the Index plugin</p></div>
       </div>
       <p class="note">The companion and the Index plugin sign in to your own Hermes dashboard, reached privately, for example over Tailscale. The companion takes a password, a browser sign-in or a session token; the Index plugin needs the session token. The <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/INSTALL.md">install guide</a> walks through each step.</p>
       <pre class="cmd"><span class="pixel">On your Hermes host</span>

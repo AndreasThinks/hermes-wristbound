@@ -70,6 +70,7 @@ Hermes stays in charge of every session, turn and audio file; Wristbound keeps n
 |----------|---------|
 | Hermes on the watch: sessions, replies, audio, approvals | Watch app + Android companion |
 | To talk to Hermes from Index (Android or iOS) | Index plugin |
+| [Terminal Dogma](https://andreasthinks.github.io/terminal-dogma/#hermes) on Time 2: read-only previews and approvals | [Watchface](https://apps.repebble.com/83a45005b95f438590f63b26) + [Hermes for Index](https://apps.repebble.com/77caeb14dc3f4d3c8367ab82) · [Setup](https://github.com/AndreasThinks/terminal-dogma/blob/main/docs/GUIDE.md#hermes-optional) |
 | Spoken answers to what you say to Index, played from the wrist | All three |
 
 The [install guide](docs/INSTALL.md) walks through each, starting with making your Hermes dashboard reachable from your phone.

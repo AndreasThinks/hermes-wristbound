@@ -40,6 +40,8 @@ If Ringbearer or another webhook handles the same gesture, use only one delivery
 
 ## On your watch face
 
+On Pebble Time 2, [Terminal Dogma](https://andreasthinks.github.io/terminal-dogma/#hermes) shows agent activity, a reply preview and pending requests. After signing in here, enable **Hermes agent** in the face, grant `ReadHermes` and choose **Shake to show → Hermes status**. The face is read-only and uses up to 100 bytes of the plugin’s longer reply. [Watchface guide](https://github.com/AndreasThinks/terminal-dogma/blob/main/docs/GUIDE.md#hermes-optional)
+
 Any watch face or app that shows plugin data, such as Pebble's Dashboard or a face like Pinion, can show Hermes. Pick these where the face lets you choose its data:
 
 | Reading | What it shows |
