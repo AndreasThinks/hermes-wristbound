@@ -69,7 +69,7 @@ class Notifier(private val context: Context) {
      */
     fun reply(
         sessionId: String, messageId: String, title: String, text: String, private: Boolean, hasAudio: Boolean, silent: Boolean,
-        canReply: Boolean = true, headphones: Boolean = false,
+        canReply: Boolean = true, headphones: Boolean = false, profile: String? = null,
     ): Boolean {
         val notice = ReplyNotice.create(sessionId, messageId, title, text, private, hasAudio, canReply, headphones)
         val sender = Person.Builder().setName(notice.sender).setKey("hermes").setBot(true).build()
@@ -88,7 +88,7 @@ class Notifier(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setSilent(silent)
             .setAutoCancel(true)
-            .setContentIntent(openApp())
+            .setContentIntent(openConversation(sessionId, profile))
         for (item in notice.actions) {
             // Actions that can open the watchapp carry the reply text, for when the companion has been
             // restarted since and Hermes cannot be reached to fetch it again.
@@ -117,7 +117,7 @@ class Notifier(private val context: Context) {
      * Hermes asking before a step, with its answers as actions so it can be answered from the
      * Pebble. Always alerts, whatever the reply settings say: Hermes is stopped until it is answered.
      */
-    fun approval(sessionId: String, requestId: String, title: String, text: String, choices: List<String>): Boolean {
+    fun approval(sessionId: String, requestId: String, title: String, text: String, choices: List<String>, profile: String? = null): Boolean {
         val builder = NotificationCompat.Builder(context, CH_APPROVALS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.phosphor_signal))
@@ -128,7 +128,7 @@ class Notifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(openApp())
+            .setContentIntent(openConversation(sessionId, profile))
             // The command stays off the lock screen; this stand-in shows there instead.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
@@ -225,6 +225,13 @@ class Notifier(private val context: Context) {
         context, 0, Intent(context, MainActivity::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /** Tapping opens the conversation in the official Hermes app when it is installed, otherwise Wristbound. */
+    private fun openConversation(sessionId: String, profile: String?): PendingIntent {
+        val intent = HermesApp.conversation(context, sessionId, profile) ?: return openApp()
+        // Told apart by the link itself, so each conversation keeps its own.
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
 
     /** Remove one reply's notification: answered from the Pebble, it has done its job. */
     fun clearReply(sessionId: String, messageId: String) = manager.cancel(ReplyNotice.keyFor(sessionId, messageId), REPLY_ID)
