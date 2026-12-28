@@ -30,7 +30,7 @@ pebble emu-button click select --emulator basalt
 pebble screenshot --emulator basalt
 ```
 
-`fake_phone.py` takes flags after the platform: `headphones` (the phone reports headphones), `alert` (an audio reply from another session arrives 8 s after HELLO, for the banner), `textalert` (the same with a text reply opening on a short sentence and a list, for the banner's headline), `quick=N` (sends CONFIG with that Quick launch) and `approve` (a sent message makes Hermes ask before a command; the fake phone prints the answer). A SEND streams the reply in STREAM messages, then completes and resends the history with the new exchange.
+`fake_phone.py` takes flags after the platform: `hermesapp` (the phone has the Hermes app, so conversations offer *Open on phone*), `headphones` (the phone reports headphones), `alert` (an audio reply from another session arrives 8 s after HELLO, for the banner), `textalert` (the same with a text reply opening on a short sentence and a list, for the banner's headline), `quick=N` (sends CONFIG with that Quick launch) and `approve` (a sent message makes Hermes ask before a command; the fake phone prints the answer). A SEND streams the reply in STREAM messages, then completes and resends the history with the new exchange.
 
 The watch asks for sessions when it launches, so if the fake phone connects after the app has started, long-press Select (Refresh) to load them:
 
@@ -72,7 +72,7 @@ The watch speaker was checked on emery the same way (`python3 tools/fake_phone.p
 
 Nothing here has run against a real Hermes, phone or watch. Milestone 2's acceptance needs, in order:
 
-1. **Connection.** Expose the dashboard on the tailnet (`tailscale serve --bg --https=10443 http://127.0.0.1:9119`), install the APK, enter the URL and press *Continue*: only the sign-in this dashboard offers should appear (password with browser, or session token), and *Other ways to sign in* should show all three. Sign in. Expect "Connected" with session and Telegram counts, and the sign-in form replaced by the status card with all three links green or grey. Note which sign-in provider the dashboard uses. Also try a bad port (e.g. `:91198`): the field should say the port is out of range and nothing should change. Scroll the whole screen and open the keyboard: the title bar should stay below the status bar with nothing drawn over or above it.
+1. **Connection.** Expose the gateway's Webapp on the tailnet (`tailscale serve --bg 9120`; see [INSTALL.md](INSTALL.md) for sign-in), install the APK, enter the URL and press *Continue*: only the sign-in this dashboard offers should appear (password with browser, or session token), and *Other ways to sign in* should show all three. Sign in. Expect "Connected" with session and Telegram counts, and the sign-in form replaced by the status card with all three links green or grey. Note which sign-in provider the dashboard uses. Also try a bad port (e.g. `:91208`): the field should say the port is out of range and nothing should change. Scroll the whole screen and open the keyboard: the title bar should stay below the status bar with nothing drawn over or above it.
 2. **Watch link.** Install `watch/build/watch.pbw` through the Pebble/Core app, with the debug APK installed (package `dev.wristbound.companion.debug`, listed in `companionApp`). Open Wristbound on the watch; the session list should load.
 3. **Sessions and filter.** Toggle Telegram sessions; confirm the list changes and that alerts do not.
 4. **History.** Open an API session and a Telegram session; compare with the desktop app.

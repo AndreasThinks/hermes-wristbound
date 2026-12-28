@@ -39,7 +39,7 @@ object Endpoint {
                 return Check.Invalid("The port \"$portText\" is not a number.")
             }
             if (port !in 1..65535) {
-                return Check.Invalid("Port $port is out of range (1 to 65535). The dashboard is usually on 9119, or 10443 behind tailscale serve.")
+                return Check.Invalid("Port $port is out of range (1 to 65535). Hermes is usually on 9120, and needs no port behind tailscale serve.")
             }
         }
         if ('?' in rest || '#' in rest) return Check.Invalid("Remove the ? or # part of the URL.")

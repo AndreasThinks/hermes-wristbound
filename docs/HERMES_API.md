@@ -7,7 +7,7 @@ These notes come from reading the Hermes Agent source (upstream `main`, October 
 Hermes has two network surfaces:
 
 - The **API server** (`hermes gateway` with `API_SERVER_ENABLED=true`, port 8642, `Authorization: Bearer $API_SERVER_KEY`). It is OpenAI-compatible and has REST session routes, but it refuses turns in sessions another surface owns (`409 permission_denied` for Telegram, CLI, desktop and other sessions), and it does not serve audio files.
-- The **dashboard** (`hermes dashboard`, port 9119). This is what the desktop app and Hermes-Relay use. Its gateway WebSocket (`/api/ws`) drives the same `tui_gateway` JSON-RPC the terminal UI uses, which can resume and continue any stored session, and it serves Hermes' audio. Hermes' own API docs point here: "to work on a chat from another surface, attach through the gateway WebSocket (a `prompt.submit` on the shared session)".
+- The **Webapp** of the gateway (`hermes webapp`, port 9120). It replaces `hermes dashboard` (port 9119), which is deprecated and due for removal; both serve the same routes and sign-in, and these notes call either one the dashboard. The companion's sign-in, sessions, turns and audio, and the Index plugin's, were run against the Webapp of Hermes d9f99b0 on 2026-12-28. This is what the desktop app, Hermes Mobile and Hermes-Relay use. Its gateway WebSocket (`/api/ws`) drives the same `tui_gateway` JSON-RPC the terminal UI uses, which can resume and continue any stored session, and it serves Hermes' audio. Hermes' own API docs point here: "to work on a chat from another surface, attach through the gateway WebSocket (a `prompt.submit` on the shared session)".
 
 The first Wristbound slice used the API server, which is why Telegram sessions were read-only and Hermes audio was out of reach. The companion now uses the dashboard only, so both work. The API server is no longer needed.
 
@@ -107,6 +107,6 @@ Approvals in turns the phone does not run (started on the desktop or in Telegram
 
 ## Security notes
 
-- Keep the dashboard on loopback and publish it to the tailnet with Tailscale Serve, as Hermes-Relay recommends: `tailscale serve --bg --https=10443 http://127.0.0.1:9119`. Setting `dashboard.public_url` to that address turns on the sign-in gate.
+- Keep the Webapp on loopback and publish it to the tailnet with Tailscale Serve, as Hermes recommends: `tailscale serve --bg 9120`. Setting `webapp.public_url` to that address turns on the sign-in gate.
 - The companion refuses cleartext HTTP except to `*.ts.net` MagicDNS names, where WireGuard already encrypts the link.
 - The browser sign-in listener binds only `127.0.0.1`, accepts one redirect, and checks the `state` it sent. The PKCE verifier never leaves the phone.

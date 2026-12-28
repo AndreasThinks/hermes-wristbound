@@ -12,7 +12,7 @@
 // Aplite's heap shares 24 KB with the code and these lists: fewer rows leave room for the
 // reply card and its action menu.
 #if defined(PBL_PLATFORM_APLITE)
-#define MAX_SESSIONS 8
+#define MAX_SESSIONS 6
 #define MAX_AUDIO 3
 #define MAX_MESSAGES 8
 #else
@@ -74,6 +74,7 @@ typedef struct {
 
   QuickLaunch quick_launch;
   bool pet_home; // Home is the pet when Hermes has one (set in the phone app)
+  bool open_on_phone; // the phone has the Hermes app and takes CMD_OPEN_ON_PHONE
   bool headphones; // headphones are connected to the phone
   Session sessions[MAX_SESSIONS];
   int session_count;

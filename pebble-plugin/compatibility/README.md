@@ -1,10 +1,10 @@
 # Hermes dashboard compatibility
 
-The Index plugin signs in to the Hermes dashboard with a deployment session token. Since 0.1.12 it no longer offers password sign-in.
+The Index plugin signs in to the Hermes gateway's Webapp (port 9120), or the older `hermes dashboard` (port 9119), with a deployment session token. Since 0.1.12 it no longer offers password sign-in.
 
 ## Set up the session token
 
-Stock Hermes supports a deployment session token alongside password and browser sign-in. Set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value, or to `file:<path>` naming a file that holds it, in the dashboard's service environment or `~/.hermes/.env`. Then restart the dashboard. In the plugin's settings, paste the value into **Session token**. Updates leave this setting in place. The token does not expire and opens the whole dashboard, so keep it secret. To revoke it, change the value and restart the dashboard. Leave `dashboard.session_token_auth.enabled` unset or `true`.
+Stock Hermes supports a deployment session token alongside password and browser sign-in. Set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value, or to `file:<path>` naming a file that holds it, in `~/.hermes/.env` or the gateway's service environment. Then run `hermes gateway restart`. In the plugin's settings, paste the value into **Session token**. Updates leave this setting in place. The token does not expire and opens the whole dashboard, so keep it secret. To revoke it, change the value and restart the gateway. Leave `dashboard.session_token_auth.enabled` unset or `true`.
 
 ## Why not password sign-in
 

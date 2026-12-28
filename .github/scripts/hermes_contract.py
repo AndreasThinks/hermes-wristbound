@@ -124,6 +124,11 @@ for route in ["/api/status", "/api/sessions", "/api/auth/providers", "/api/auth/
     check(route in web, f"dashboard route {route} not found in hermes_cli/")
 check("X-Hermes-Session-Token" in web, "the X-Hermes-Session-Token header is no longer read")
 
+# The setup guide has people use the gateway's Webapp, on its default port (docs/INSTALL.md section 2).
+listener = sources("gateway")
+check(re.search(r"^DEFAULT_PORT = 9120$", listener, re.M) is not None, "the gateway Webapp's default port is no longer 9120")
+check((root / "hermes_cli/subcommands/webapp.py").exists(), "the `hermes webapp` command is gone")
+
 # -- plugin hooks (wristbound-voice) -----------------------------------------------------------
 pre = hook_kwargs("pre_llm_call")
 check(bool(pre), "pre_llm_call is no longer fired from agent/")

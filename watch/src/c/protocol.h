@@ -25,6 +25,7 @@ typedef enum {
   CMD_AUDIO_STOP = 15,   // MessageId
   CMD_APPROVE = 16,      // SessionId, MessageId (the request), State (ApprovalChoice)
   CMD_PET_PULL = 17,     // State (PetState): send this animation's frames
+  CMD_OPEN_ON_PHONE = 18, // SessionId; only offered with CONFIG_FLAG_OPEN_ON_PHONE
 } Command;
 
 // Phone -> watch message types (MESSAGE_KEY_Type)
@@ -56,6 +57,7 @@ typedef enum {
 
 // CONFIG Flags.
 #define CONFIG_FLAG_PET_HOME 1 // Home is the pet, when Hermes has one
+#define CONFIG_FLAG_OPEN_ON_PHONE 2 // the phone can open a conversation in the Hermes app
 
 // PET Flags.
 #define PET_FLAG_AVAILABLE 1 // Hermes has a pet and the phone can draw it

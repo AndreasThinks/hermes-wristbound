@@ -110,6 +110,19 @@ class WatchCodecTest {
     }
 
     @Test
+    fun openOnPhoneBothWays() {
+        // The longest session id Hermes makes has to survive the trip.
+        val id = "local-" + "a".repeat(64)
+        assertEquals(WatchCommand.OpenOnPhone(id), WatchCodec.decode(mapOf(Key.CMD to u8(18), Key.SESSION_ID to t(id))))
+        assertNull(WatchCodec.decode(mapOf(Key.CMD to u8(18), Key.SESSION_ID to t(""))))
+        fun flags(pet: Boolean, phone: Boolean) =
+            (WatchCodec.config(Protocol.QuickLaunch.HOME, pet, phone)[Key.FLAGS] as PebbleDictionaryItem.UInt8).value.toInt()
+        assertEquals(0, flags(pet = false, phone = false))
+        assertEquals(2, flags(pet = false, phone = true))
+        assertEquals(3, flags(pet = true, phone = true))
+    }
+
+    @Test
     fun decodesSendAndRejectsBlank() {
         assertEquals(
             WatchCommand.Send("s1", "Yes"),

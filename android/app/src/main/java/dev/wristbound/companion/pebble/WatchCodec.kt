@@ -41,6 +41,8 @@ sealed class WatchCommand {
     data class Approve(val sessionId: String, val requestId: String, val choice: String) : WatchCommand()
     /** The watch wants the frames of one pet animation. */
     data class PetPull(val state: PetState) : WatchCommand()
+    /** Bring this conversation up in the Hermes app on the phone. */
+    data class OpenOnPhone(val sessionId: String) : WatchCommand()
 }
 
 /** Pure encoding/decoding between the protocol and PebbleKit dictionaries. */
@@ -109,6 +111,7 @@ object WatchCodec {
                 WatchCommand.AudioPull(mid, offset, length)
             }
             Protocol.Cmd.AUDIO_STOP -> str(Key.MESSAGE_ID)?.let { WatchCommand.AudioStop(it) }
+            Protocol.Cmd.OPEN_ON_PHONE -> str(Key.SESSION_ID)?.takeIf { it.isNotEmpty() }?.let { WatchCommand.OpenOnPhone(it) }
             Protocol.Cmd.APPROVE -> {
                 val sid = str(Key.SESSION_ID).orEmpty()
                 val rid = str(Key.MESSAGE_ID)?.takeIf { it.isNotEmpty() } ?: return null
@@ -265,10 +268,10 @@ object WatchCodec {
     }
 
     /** Watch settings that live in the companion app. */
-    fun config(quickLaunch: Int, petHome: Boolean = false): PebbleDictionary = mapOf(
+    fun config(quickLaunch: Int, petHome: Boolean = false, openOnPhone: Boolean = false): PebbleDictionary = mapOf(
         Key.TYPE to u8(Protocol.Type.CONFIG),
         Key.STATE to u8(quickLaunch.coerceIn(0, Protocol.QuickLaunch.COUNT - 1)),
-        Key.FLAGS to u8(if (petHome) Protocol.ConfigFlag.PET_HOME else 0),
+        Key.FLAGS to u8((if (petHome) Protocol.ConfigFlag.PET_HOME else 0) or (if (openOnPhone) Protocol.ConfigFlag.OPEN_ON_PHONE else 0)),
     )
 
     /** What the pet is doing; [revision] names the sprite, so the watch drops frames of another. */

@@ -50,8 +50,8 @@ class SignInException(message: String) : IOException(message)
 class BrowserSignIn internal constructor(val url: String, internal val verifier: String, internal val state: String)
 
 /**
- * Sign-in and credential handling for the Hermes dashboard (`hermes dashboard`, port 9119 by
- * default), which is what the desktop app and Hermes-Relay talk to.
+ * Sign-in and credential handling for the Hermes gateway's Webapp (port 9120 by default) and the
+ * older `hermes dashboard` (port 9119), which serve the same routes. Called the dashboard here.
  *
  * Gated dashboards (any non-loopback bind, including a tailnet `dashboard.public_url`) use the
  * native-app flow: PKCE at `/auth/native/authorize`, a one-time code, `/auth/native/token` for

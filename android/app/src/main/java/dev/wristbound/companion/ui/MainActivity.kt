@@ -444,7 +444,7 @@ class MainActivity : AppCompatActivity() {
         if (!::url.isInitialized) buildSignIn()
         column.addView(masthead())
         column.addView(heading("Connect Hermes"))
-        column.addView(note("The address of your Hermes dashboard, on your tailnet: for example https://hermes.tailnet-name.ts.net:10443 (tailscale serve in front of port 9119)."))
+        column.addView(note("The address of your Hermes, on your tailnet: for example https://hermes.tailnet-name.ts.net (tailscale serve in front of port 9120). If you use the Hermes app, it is the same address."))
         column.addView(url)
         column.addView(button("Continue") { probe() })
         column.addView(status)
@@ -733,10 +733,10 @@ class MainActivity : AppCompatActivity() {
             is HermesHttpException -> when {
                 e.isAuth -> "Hermes rejected the sign-in. Check the username, password or token."
                 e.status in 300..399 -> "Hermes redirected the request. Use the dashboard's final address (usually https://)."
-                e.status == 404 -> "No Hermes dashboard at that address. Check the port (usually 9119, or your tailscale serve port)."
+                e.status == 404 -> "No Hermes at that address. Check it against \"hermes webapp --status\" on your Hermes host (usually port 9120, or your tailscale serve address)."
                 else -> "Hermes error: ${e.message}"
             }
-            is HermesProtocolException -> "That address answered, but not like a Hermes dashboard. Check the port (usually 9119, or your tailscale serve port)."
+            is HermesProtocolException -> "That address answered, but not like Hermes. Check the port (usually 9120, or your tailscale serve address)."
             is UnknownHostException -> "Cannot find $host. Is Tailscale connected?"
             is SSLException -> "Secure connection to $host failed. Check whether the address should be https:// or http://."
             is ConnectException, is SocketTimeoutException -> "Cannot reach $host. Is Tailscale connected and the dashboard running?"

@@ -79,7 +79,7 @@
       <h2 id="flow-title">Say it to Index. Feel it on your wrist.</h2>
       <ol class="flow">
         <li><span class="step">01</span><b>Index</b><span>You say <q>Tell Hermes to check the train times.</q></span></li>
-        <li><span class="step">02</span><b>Index plugin</b><span>Sends it to your Hermes dashboard over your tailnet.</span></li>
+        <li><span class="step">02</span><b>Index plugin</b><span>Sends it to your Hermes over your tailnet.</span></li>
         <li class="v"><span class="step">03</span><b>Hermes + voice plugin</b><span>Hermes answers; the plugin speaks the answer.</span></li>
         <li class="v"><span class="step">04</span><b>Companion</b><span>Hears the change live and fetches the reply and its clip.</span></li>
         <li><span class="step">05</span><b>Watch</b><span>Buzzes once, dot dot dash, with <em>Play</em>.</span></li>
@@ -124,7 +124,7 @@
         <figure><div class="bezel wide"><img loading="lazy" width="200" height="228" src="assets/screens/dogma-dashboard.png" alt="Shake screen with agent state and pending request"></div><figcaption>Hermes status</figcaption></figure>
       </div>
       <p class="caption">Time 2 emulator with sample data. The watchface is read-only. Answer requests in Dashboard, Index or Wristbound.</p>
-      <p class="note">Install <a href="https://apps.repebble.com/77caeb14dc3f4d3c8367ab82">Hermes for Index</a> in the Pebble phone app and sign in with your dashboard session token. In <a href="https://apps.repebble.com/83a45005b95f438590f63b26">Terminal Dogma</a>, enable <b>Hermes agent</b>, allow ReadHermes and set <b>Shake to show</b> to Hermes status. No Android companion needed. The face works without Hermes, too.</p>
+      <p class="note">Install <a href="https://apps.repebble.com/77caeb14dc3f4d3c8367ab82">Hermes for Index</a> in the Pebble phone app and sign in with your Hermes session token. In <a href="https://apps.repebble.com/83a45005b95f438590f63b26">Terminal Dogma</a>, enable <b>Hermes agent</b>, allow ReadHermes and set <b>Shake to show</b> to Hermes status. No Android companion needed. The face works without Hermes, too.</p>
       <p class="note"><a href="https://andreasthinks.github.io/terminal-dogma/#hermes">Explore Terminal Dogma</a> · <a href="https://github.com/AndreasThinks/terminal-dogma/blob/main/docs/GUIDE.md#hermes-optional">Watchface setup</a></p>
     </section>
     <section class="band">
@@ -175,7 +175,7 @@
         <div class="row v"><p><b>Spoken answers on the wrist</b>Say it to Index, play the answer from the watch.</p><p class="need">Watch app + Android companion, Index plugin and voice plugin</p></div>
         <div class="row"><p><b>Send ring recordings via Telegram</b>Use one route per gesture to avoid duplicate requests.</p><p class="need"><a href="https://github.com/MDB4241/ringbearer">Ringbearer</a> instead of the Index plugin</p></div>
       </div>
-      <p class="note">The companion and the Index plugin sign in to your own Hermes dashboard, reached privately, for example over Tailscale. The companion takes a password, a browser sign-in or a session token; the Index plugin needs the session token. The <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/INSTALL.md">install guide</a> walks through each step.</p>
+      <p class="note">The companion and the Index plugin sign in to your own Hermes, reached privately, for example over Tailscale, at the same address as the official Hermes app. The companion takes a password, a browser sign-in or a session token; the Index plugin needs the session token. The <a href="https://github.com/AndreasThinks/hermes-wristbound/blob/main/docs/INSTALL.md">install guide</a> walks through each step.</p>
       <pre class="cmd"><span class="pixel">On your Hermes host</span>
 hermes plugins install AndreasThinks/hermes-wristbound/hermes-plugin/wristbound-voice --enable</pre>
     </section>

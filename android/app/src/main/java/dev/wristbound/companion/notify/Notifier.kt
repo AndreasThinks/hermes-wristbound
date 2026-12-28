@@ -46,6 +46,11 @@ class Notifier(private val context: Context) {
             },
         )
         nm.createNotificationChannel(
+            NotificationChannel(CH_OPEN, "Open on phone", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "The prompt that opens a conversation when you pick Open on phone on the watch"
+            },
+        )
+        nm.createNotificationChannel(
             NotificationChannel(CH_TOOLS, "Tool activity", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Tools Hermes is using (only when enabled in settings)"
             },
@@ -173,6 +178,30 @@ class Notifier(private val context: Context) {
         post(TOOL_ID, n)
     }
 
+    /** Whether a conversation can be opened in the Hermes app: it is installed and takes the link. */
+    fun canOpenInHermes(): Boolean = HermesApp.conversation(context, "any", null) != null
+
+    /**
+     * The prompt for "Open on phone" on the watch; tapping it opens the conversation in the Hermes
+     * app. Kept off the watch, which has just asked for it. False when it cannot be shown.
+     */
+    fun openOnPhone(sessionId: String, title: String?, profile: String?): Boolean {
+        val n = NotificationCompat.Builder(context, CH_OPEN)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.phosphor_signal))
+            .setContentTitle(title ?: "Conversation from your watch")
+            .setContentText("Tap to open in Hermes")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setLocalOnly(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(OPEN_TIMEOUT_MS)
+            .setContentIntent(openConversation(sessionId, profile))
+            .build()
+        // Taken down first, so asking again shows the prompt on screen again.
+        manager.cancel(OPEN_ID)
+        return post(OPEN_ID, n)
+    }
+
     fun clearToolActivity() = manager.cancel(TOOL_ID)
 
     fun problem(sessionTitle: String, detail: String) {
@@ -265,6 +294,7 @@ class Notifier(private val context: Context) {
         const val CH_ERRORS = "errors"
         const val CH_SYNC = "sync"
         const val CH_APPROVALS = "approvals"
+        const val CH_OPEN = "open_on_phone"
         const val SYNC_ID = 1
         private const val TOOL_ID = 2
         private const val ERROR_ID = 3
@@ -272,6 +302,8 @@ class Notifier(private val context: Context) {
         /** Enough for the watch's longest reply text; keeps the intent well under Binder limits. */
         private const val FALLBACK_CHARS = 4000
         private const val TEST_ID = 5
+        private const val OPEN_ID = 6
+        private const val OPEN_TIMEOUT_MS = 10 * 60_000L
         /** Pebble shows these as the notification's actions. */
         private val APPROVAL_LABELS = mapOf(
             "once" to "Allow once", "session" to "Allow this session", "always" to "Always allow", "deny" to "Deny",

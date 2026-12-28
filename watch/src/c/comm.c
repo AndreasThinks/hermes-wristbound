@@ -111,6 +111,7 @@ static void prv_pump(void) {
       }
       break;
     case CMD_OPEN_SESSION:
+    case CMD_OPEN_ON_PHONE:
       dict_write_cstring(iter, MESSAGE_KEY_SessionId, p->session_id);
       break;
     case CMD_SEND:
@@ -363,6 +364,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
     case TYPE_CONFIG:
       g_model.quick_launch = prv_int(iter, MESSAGE_KEY_State, QUICK_HOME) % QUICK_COUNT;
       g_model.pet_home = (prv_int(iter, MESSAGE_KEY_Flags, 0) & CONFIG_FLAG_PET_HOME) != 0;
+      g_model.open_on_phone = (prv_int(iter, MESSAGE_KEY_Flags, 0) & CONFIG_FLAG_OPEN_ON_PHONE) != 0;
       model_save_prefs();
       if (s_handlers.config_changed) {
         s_handlers.config_changed();
@@ -450,7 +452,12 @@ void comm_init(CommHandlers handlers) {
   app_message_register_inbox_dropped(prv_inbox_dropped);
   app_message_register_outbox_sent(prv_outbox_sent);
   app_message_register_outbox_failed(prv_outbox_failed);
+#if defined(PBL_PLATFORM_APLITE)
+  // The biggest message, a reply, needs about 540 bytes. The rest is heap the action menu needs.
+  uint32_t inbox = TEXT_BUDGET + 280;
+#else
   uint32_t inbox = TEXT_BUDGET + 512;
+#endif
 #if defined(WATCH_SPEAKER)
   // Room for watch-speaker PCM chunks: bigger chunks mean fewer round trips over Bluetooth.
   if (inbox < SPEAKER_INBOX) {
@@ -497,6 +504,12 @@ void comm_list_sessions(void) {
 
 void comm_open_session(const char *session_id) {
   Pending p = prv_pending(CMD_OPEN_SESSION);
+  prv_copy(p.session_id, session_id, SESSION_ID_LEN);
+  prv_enqueue(&p);
+}
+
+void comm_open_on_phone(const char *session_id) {
+  Pending p = prv_pending(CMD_OPEN_ON_PHONE);
   prv_copy(p.session_id, session_id, SESSION_ID_LEN);
   prv_enqueue(&p);
 }

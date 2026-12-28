@@ -255,7 +255,7 @@ class Wristbound private constructor(context: Context) {
                 plan.confirmed?.let { confirmQuickLaunch(it) }
                 // CONFIG carries the pet setting too: echo the watch's own Quick Launch when none is chosen here.
                 plan.send?.let { sendQuickLaunch(it) }
-                    ?: watch.send(WatchCodec.config(settings.quickLaunch ?: cmd.quickLaunch ?: Protocol.QuickLaunch.HOME, settings.petHome))
+                    ?: watch.send(watchConfig(settings.quickLaunch ?: cmd.quickLaunch ?: Protocol.QuickLaunch.HOME))
                 if (cmd.pet != null) scope.launch { refreshPet() }
                 watch.send(WatchCodec.audioRoute(playback.hasPrivateOutput()))
                 // Before the session list: that waits on Hermes, and the user is looking at the
@@ -298,6 +298,7 @@ class Wristbound private constructor(context: Context) {
                 }
                 job.join()
             }
+            is WatchCommand.OpenOnPhone -> openOnPhone(cmd.sessionId)
             is WatchCommand.OpenReply -> {
                 state.markHeard(cmd.messageId)
                 sendReplyToWatch(cmd.sessionId, cmd.messageId, requested = true)
@@ -402,6 +403,20 @@ class Wristbound private constructor(context: Context) {
         state.openSessionId = sessionId
         sessionsById[sessionId]?.let { state.markSeen(sessionId, it.activity) }
         pushMessages(sessionId, cachedFirst = true)
+    }
+
+    /**
+     * "Open on phone" on the watch. Android does not let a background app put another app on the
+     * screen, so the phone shows a prompt and one tap opens the conversation in the Hermes app.
+     */
+    private suspend fun openOnPhone(sessionId: String) {
+        val session = sessionsById[sessionId]
+        val title = session?.displayTitle?.takeUnless { settings.privatePreviews }
+        val posted = notifier.openOnPhone(sessionId, title, session?.profile)
+        // The conversation's status line says so, unless it is showing a turn's progress.
+        if (!activeTurns.containsKey(sessionId)) {
+            submitState(sessionId, Protocol.Submit.NONE, if (posted) "Ready on your phone" else "Phone alerts are off")
+        }
     }
 
     /**
@@ -840,9 +855,12 @@ class Wristbound private constructor(context: Context) {
         _quickLaunch.value = QuickLaunchSync.status(settings.quickLaunch, onWatch)
     }
 
+    /** The watch's options, and whether it can offer "Open on phone" (checked each time: the Hermes app comes and goes). */
+    private fun watchConfig(quickLaunch: Int) = WatchCodec.config(quickLaunch, settings.petHome, notifier.canOpenInHermes())
+
     /** Send the Quick Launch choice; it counts as applied only once the watch acknowledges it. */
     private suspend fun sendQuickLaunch(choice: Int) {
-        if (watch.send(WatchCodec.config(choice, settings.petHome)) && settings.quickLaunch == choice) confirmQuickLaunch(choice)
+        if (watch.send(watchConfig(choice)) && settings.quickLaunch == choice) confirmQuickLaunch(choice)
     }
 
     /** The Quick Launch choice changed in the companion app: pending until the watch confirms it. */
@@ -856,7 +874,7 @@ class Wristbound private constructor(context: Context) {
     fun onPetHomeChanged() {
         if (!watchOpen) return
         scope.launch {
-            watch.send(WatchCodec.config(settings.quickLaunch ?: settings.quickLaunchOnWatch ?: Protocol.QuickLaunch.HOME, settings.petHome))
+            watch.send(watchConfig(settings.quickLaunch ?: settings.quickLaunchOnWatch ?: Protocol.QuickLaunch.HOME))
             petSent = null
             refreshPet()
         }

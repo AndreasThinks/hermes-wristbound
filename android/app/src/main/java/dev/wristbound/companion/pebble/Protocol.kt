@@ -55,6 +55,8 @@ object Protocol {
         const val APPROVE = 16
         /** STATE = the pet animation the watch wants frames for. */
         const val PET_PULL = 17
+        /** SESSION_ID: bring this conversation up in the Hermes app on the phone. */
+        const val OPEN_ON_PHONE = 18
     }
 
     object Type {
@@ -97,6 +99,8 @@ object Protocol {
     object ConfigFlag {
         /** Home is the pet, when Hermes has one. */
         const val PET_HOME = 1
+        /** The Hermes app is installed, so the watch can offer "Open on phone". */
+        const val OPEN_ON_PHONE = 2
     }
 
     /** PET Flags. */
