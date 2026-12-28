@@ -665,7 +665,7 @@ class Wristbound private constructor(context: Context) {
             notifier.clearApproval(r.id)
             return
         }
-        notifier.approval(open.sessionId, r.id, open.title, Text.forWatch(text), r.wristChoices)
+        notifier.approval(open.sessionId, r.id, open.title, Text.forWatch(text), r.wristChoices, sessionsById[open.sessionId]?.profile)
     }
 
     /** The user's answer, from the watch or a notification action. False if Hermes no longer waits. */
@@ -747,7 +747,7 @@ class Wristbound private constructor(context: Context) {
         postNative = { reply ->
             val canReply = SessionMapper.replyRefusal(sessionsById[reply.sessionId], settings.allowMessagingReplies) == null
             notifier.reply(reply.sessionId, reply.messageId, reply.title, reply.text,
-                settings.privatePreviews, reply.hasAudio, reply.silent, canReply, playback.hasPrivateOutput())
+                settings.privatePreviews, reply.hasAudio, reply.silent, canReply, playback.hasPrivateOutput(), sessionsById[reply.sessionId]?.profile)
         },
         prepareWatch = { settings.openForAlerts && launchForAlert() },
     ).deliver(alert)

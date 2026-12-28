@@ -273,7 +273,7 @@ class ReplyAlerts(
 
     private fun record(
         session: HermesSession, reply: SessionMapper.Reply, kind: ReplyKind, audio: Boolean, outcome: AlertRecord.Outcome, reason: String = "",
-    ) = AlertRecord(now(), session.displayTitle, AlertRecord.preview(reply.message.text), kind, audio, outcome, reason)
+    ) = AlertRecord(now(), session.displayTitle, AlertRecord.preview(reply.message.text), kind, audio, outcome, reason, session.id, session.profile)
 
     private fun bounded(map: Map<String, Double>): Map<String, Double> =
         if (map.size <= MAX_CURSORS) map

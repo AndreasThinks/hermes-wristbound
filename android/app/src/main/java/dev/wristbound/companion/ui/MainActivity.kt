@@ -72,6 +72,7 @@ import dev.wristbound.companion.hermes.HermesHttpException
 import dev.wristbound.companion.hermes.HermesProtocolException
 import dev.wristbound.companion.hermes.LoopbackReceiver
 import dev.wristbound.companion.hermes.SignInException
+import dev.wristbound.companion.notify.HermesApp
 import dev.wristbound.companion.notify.Notifier
 import dev.wristbound.companion.pebble.Protocol
 import kotlinx.coroutines.CancellationException
@@ -953,6 +954,14 @@ class MainActivity : AppCompatActivity() {
     private fun alertRow(r: AlertRecord): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(0, dp(8), 0, dp(8))
+        // With the official Hermes app installed, a row opens its conversation there.
+        val open = r.sessionId.takeIf { it.isNotBlank() }?.let { HermesApp.conversation(this@MainActivity, it, r.profile) }
+        if (open != null) {
+            isClickable = true
+            isFocusable = true
+            background = RippleDrawable(ColorStateList.valueOf(color(R.color.phosphor_rule)), null, GradientDrawable().apply { setColor(Color.WHITE) })
+            setOnClickListener { runCatching { startActivity(open) } }
+        }
         addView(TextView(this@MainActivity).apply {
             text = DateFormat.getTimeFormat(this@MainActivity).format(Date(r.at))
             textSize = 11f
@@ -987,6 +996,13 @@ class MainActivity : AppCompatActivity() {
                 background = GradientDrawable().apply { setStroke(dp(1), tint) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (open != null) addView(TextView(this@MainActivity).apply {
+            text = "›"
+            textSize = 20f
+            setTextColor(color(R.color.phosphor_meta))
+            setPadding(dp(8), 0, 0, 0)
+            contentDescription = "Open in Hermes"
+        })
     }
 
     /** A drawing of what an alert looks like on the watch in [style]; example content only. */

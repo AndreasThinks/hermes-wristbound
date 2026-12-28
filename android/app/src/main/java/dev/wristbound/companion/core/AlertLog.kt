@@ -19,6 +19,9 @@ data class AlertRecord(
     val outcome: Outcome,
     /** For a silent reply, the switch that kept it silent. */
     val reason: String = "",
+    /** The conversation, to open it in the Hermes app. Blank on records from older versions. */
+    val sessionId: String = "",
+    val profile: String? = null,
 ) {
     enum class Outcome { ALERTED, SILENT, FAILED }
 

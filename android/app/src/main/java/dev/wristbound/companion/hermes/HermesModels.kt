@@ -31,6 +31,8 @@ data class HermesSession(
     val ended_at: Double? = null,
     val last_active: Double? = null,
     val message_count: Int? = null,
+    /** The Hermes profile ("agent") the session belongs to. */
+    val profile: String? = null,
     @Serializable(with = SessionFlag::class) val archived: Boolean? = null,
     @Serializable(with = SessionFlag::class) val hidden: Boolean? = null,
     @Serializable(with = SessionFlag::class) val is_internal_child: Boolean? = null,
