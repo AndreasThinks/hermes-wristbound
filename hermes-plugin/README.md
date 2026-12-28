@@ -21,8 +21,8 @@ hermes plugins install AndreasThinks/hermes-wristbound/hermes-plugin/wristbound-
 ```
 
 Or copy `wristbound-voice/` into `~/.hermes/plugins/` and add it to `plugins.enabled` in
-`~/.hermes/config.yaml`. Restart the dashboard and the gateway so both load it: the routes live
-in the dashboard, and the hooks run in whichever process runs a turn.
+`~/.hermes/config.yaml`. Restart Hermes with `hermes gateway restart` so it loads: the gateway serves the
+routes and runs the hooks. If you still use the older `hermes dashboard`, restart that too.
 
 You also need a working TTS provider in Hermes (`/voice tts` on Telegram is a quick check).
 

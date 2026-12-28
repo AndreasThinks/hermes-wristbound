@@ -234,6 +234,7 @@ typedef enum {
   ACT_DISMISS,
   ACT_NEWEST,
   ACT_REFRESH,
+  ACT_OPEN_ON_PHONE,
 } MessageAction;
 
 // The reply an action menu acts on: the card's, or the one in focus in a conversation.
@@ -433,6 +434,7 @@ static void prv_msg_action(ActionMenu *menu, const ActionMenuItem *item, void *c
     default:
       break;
 #endif
+    case ACT_OPEN_ON_PHONE: comm_open_on_phone(g_model.open_session_id); break;
     case ACT_NEWEST:
       prv_conv_newest();
       break;
@@ -1071,13 +1073,16 @@ static void prv_conv_long_select(ClickRecognizerRef rec, void *ctx) {
     s_history_shed = true;
   }
 #endif
-  // Play rows (at most three without a watch speaker), Newest, Refresh.
-  ActionMenuLevel *root = action_menu_level_create(wspk_supported() ? 9 : 5);
+  // Play rows (at most three without a watch speaker), Newest, Refresh, Open on phone.
+  ActionMenuLevel *root = action_menu_level_create(wspk_supported() ? 10 : 6);
   if (audio) {
     prv_add_play_rows(root);
   }
   action_menu_level_add_action(root, "Newest", prv_msg_action, (void *)ACT_NEWEST);
   action_menu_level_add_action(root, "Refresh", prv_msg_action, (void *)ACT_REFRESH);
+  if (g_model.open_on_phone && g_model.open_session_id[0]) {
+    action_menu_level_add_action(root, "Open on phone", prv_msg_action, (void *)ACT_OPEN_ON_PHONE);
+  }
   prv_open_action_menu(root);
 }
 

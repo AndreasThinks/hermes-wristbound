@@ -32,7 +32,7 @@ Android companion (android/app/src/main/java/dev/wristbound/companion)
        |
        |  HTTPS + WebSocket over Tailscale (HERMES_API.md)
        v
-Hermes dashboard (port 9119, published with tailscale serve)
+Hermes gateway (Webapp, port 9120, published with tailscale serve)
 ```
 
 A watch reply runs like this: the watch sends a submit command with the session id and text; the companion resumes that session on the gateway socket, submits the prompt queued behind any running turn, and waits for the completion event; status updates (queued, working, completed, failed, uncertain) go back to the watch as they happen, and the answer arrives as a new message. If the socket drops after the prompt was sent, the companion never resends: it looks for the answer in the transcript, re-attaches to the turn, or reports *uncertain*.

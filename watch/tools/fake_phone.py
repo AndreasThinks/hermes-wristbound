@@ -10,6 +10,7 @@ It speaks the AppMessage protocol from docs/PROTOCOL.md with canned data: no Her
     python3 tools/fake_phone.py basalt textalert &    # the same, a text reply with a short list
     python3 tools/fake_phone.py basalt quick=1 &      # Quick launch choice the phone app sends (TYPE_CONFIG)
     python3 tools/fake_phone.py basalt approve &      # a sent message makes Hermes ask before a command
+    python3 tools/fake_phone.py basalt hermesapp &    # the phone has the Hermes app: offers Open on phone
     python3 tools/fake_phone.py basalt sessions=20 slow=5 &  # 20 sessions; the newest moves up after 5 s
     python3 tools/fake_phone.py basalt pet=DIR &      # pet home screen, animations from DIR (see below)
     python3 tools/fake_phone.py basalt pet=DIR petslow=1.5 &  # ...over a slow link
@@ -71,7 +72,8 @@ AUDIO = [
 TONE = bytes(int(100 * math.sin(2 * math.pi * 440 * i / 8000)) & 0xFF for i in range(8000 * 4))
 
 
-def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None, many=0, slow=0, pet_slow=0.0):
+def main(platform, headphones, alert, quick, approve=False, text_alert=False, pet_dir=None, many=0, slow=0, pet_slow=0.0,
+         hermes_app=False):
     with open(os.path.join(tempfile.gettempdir(), "pb-emulator.json")) as state_file:
         state = json.load(state_file)[platform]
     port = next(iter(state.values()))["pypkjs"]["port"]
@@ -219,7 +221,7 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False, pe
             if named.get("Flags", 0) & 4:
                 takes_list.set()
             send({"Type": 11, "State": 1 if headphones else 0})
-            send({"Type": 13, "State": quick, "Flags": 1 if pet_dir else 0})
+            send({"Type": 13, "State": quick, "Flags": (1 if pet_dir else 0) | (2 if hermes_app else 0)})
             if pet_dir and named.get("Flags", 0) & 2:
                 pet["kind"] = f'{named.get("Index")}-{named.get("Total")}'
                 pet["state"] = pet_state()
@@ -246,6 +248,8 @@ def main(platform, headphones, alert, quick, approve=False, text_alert=False, pe
                   "Text": item[3] + " That's everything on the list for this week.", "Flags": 2 | 8})
         elif cmd == 3:
             send_messages(named["SessionId"])
+        elif cmd == 18:
+            send({"Type": 6, "SessionId": named["SessionId"], "State": 0, "Detail": "Ready on your phone"})
         elif cmd == 16:
             print("approval answer:", ["once", "session", "always", "deny"][named.get("State", 3)], flush=True)
             answered.set()
@@ -283,4 +287,5 @@ if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else "basalt", "headphones" in flags, "alert" in flags, quick,
          "approve" in flags, "textalert" in flags, next((f.split("=", 1)[1] for f in flags if f.startswith("pet=")), None),
          *(next((int(f.split("=")[1]) for f in flags if f.startswith(name)), 0) for name in ("sessions=", "slow=")),
-         pet_slow=float(next((f.split("=", 1)[1] for f in flags if f.startswith("petslow=")), 0)))
+         pet_slow=float(next((f.split("=", 1)[1] for f in flags if f.startswith("petslow=")), 0)),
+         hermes_app="hermesapp" in flags)

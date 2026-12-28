@@ -46,7 +46,7 @@ Together: you say *"Tell Hermes to …"* to Index, the Index plugin sends it, th
 
 ```text
                     ┌──────────────── Your Hermes host ────────────────┐
-                    │  Hermes dashboard (:9119, over Tailscale)        │
+                    │  Hermes gateway (Webapp :9120, over Tailscale)   │
                     │    └─ wristbound-voice plugin  (hermes-plugin/)  │
                     └───────▲───────────────────────────────▲──────────┘
        HTTPS + WebSocket    │                               │  HTTPS + WebSocket
@@ -81,7 +81,7 @@ Every part shares one look, **Phosphor**: black glass, **green `#00FFAA`** for a
 
 ## Status
 
-**Experimental.** Current versions in this repository: watch app 0.6.12, Android companion 0.6.23, Index plugin 0.1.16, voice plugin 0.2.0. Session browsing, replies and phone/headphone playback have been used on a Pixel 9a with Hermes 0.22.2 and a Pebble Time 2; the Index plugin has been used on a Pixel with Index. Newer paths (native notification actions, live updates, voice replies, watch-speaker playback, and pet home) pass automated and emulator tests and still need hardware checks, listed in [Testing](docs/TESTING.md). The companion is a sideloaded APK, not a Play Store app, and there is no iOS companion. Release notes are in [docs/](docs/); [Releasing](docs/RELEASING.md) covers how a GitHub release builds and publishes every part.
+**Experimental.** Current versions in this repository: watch app 0.6.13, Android companion 0.6.24, Index plugin 0.1.17, voice plugin 0.2.0. Session browsing, replies and phone/headphone playback have been used on a Pixel 9a with Hermes 0.22.2 and a Pebble Time 2; the Index plugin has been used on a Pixel with Index. Newer paths (native notification actions, live updates, voice replies, watch-speaker playback, and pet home) pass automated and emulator tests and still need hardware checks, listed in [Testing](docs/TESTING.md). The companion is a sideloaded APK, not a Play Store app, and there is no iOS companion. Release notes are in [docs/](docs/); [Releasing](docs/RELEASING.md) covers how a GitHub release builds and publishes every part.
 
 ## Develop
 

@@ -39,13 +39,13 @@
   <span>Hermes Wristbound · Index plugin</span>
 </div>
 <h1>Hermes</h1>
-<p>Send messages to Hermes from Index and Pebble apps. Connects directly to your self-hosted Hermes dashboard. No Wristbound companion or Telegram account needed.</p>
+<p>Send messages to Hermes from Index and Pebble apps. Connects directly to your self-hosted Hermes. No Wristbound companion or Telegram account needed.</p>
 
 <section id="signin">
   <h2>Sign in</h2>
-  <p>Use your dashboard HTTPS address, not the Hermes API port. Sign in with the dashboard session token: the value of <code>HERMES_DASHBOARD_SESSION_TOKEN</code> on your Hermes.</p>
-  <label for="base">Dashboard address</label>
-  <input id="base" type="url" placeholder="https://hermes.your-tailnet.ts.net:10443" autocapitalize="off" autocorrect="off">
+  <p>Use the HTTPS address of your Hermes gateway's Webapp (port 9120), the same one the Hermes app uses, not the API port. Sign in with the session token: the value of <code>HERMES_DASHBOARD_SESSION_TOKEN</code> on your Hermes.</p>
+  <label for="base">Hermes address</label>
+  <input id="base" type="url" placeholder="https://hermes.your-tailnet.ts.net" autocapitalize="off" autocorrect="off">
   <label for="token">Session token</label>
   <input id="token" type="password" autocapitalize="off">
   <button id="connect">Sign in</button>

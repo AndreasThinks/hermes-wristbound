@@ -27,6 +27,7 @@ void comm_deinit(void);
 void comm_hello(void);
 void comm_list_sessions(void);
 void comm_open_session(const char *session_id);
+void comm_open_on_phone(const char *session_id);
 void comm_send(const char *session_id, const char *text);
 void comm_new_session(const char *text);
 void comm_play(const char *session_id, const char *message_id, PlaybackRoute route);
