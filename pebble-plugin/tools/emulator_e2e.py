@@ -235,7 +235,7 @@ def main(pbw_path):
           and STATE['submits'][2]['text'] == 'Fresh capture' and results['send_new'].get('ok')
           and 'session token' in results['password_off'].get('error', '')
           and 'did not accept that token' in results['bad_token'].get('error', '')
-          and [e['result'] for e in results['debug_log']['entries']].count('accepted') == 7
+          and [e['result'] for e in results['debug_log']['entries']].count('accepted') == len(STATE['submits'])
           and [e['result'] for e in results['debug_log']['entries']].count('not sent') == 1
           and not STATE['logins'] and not STATE['bad_params']
           and results['send_named'].get('ok') and not results['unknown_chat'].get('ok') and not problems)
