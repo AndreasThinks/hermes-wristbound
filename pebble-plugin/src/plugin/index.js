@@ -14,6 +14,10 @@ var SESSIONS = 'hermes.sessions.v1';       // localStorage: last session list, f
 var REFRESH_LEASE = 'hermes.refresh.v1';   // localStorage: who is rotating the refresh token
 var SHOWN = 'hermes.shown.v1';             // localStorage: the approval a watch was last given to show
 var CONTINUED = 'hermes.continued.v1';     // localStorage: the last bare "Continue", against double taps
+var DEBUG_LOG = 'hermes.debug.v1';         // localStorage: the optional log of sends; absent when off
+var DEBUG_ENTRIES = 30;
+// The phone app ends a run at about 20 s without telling it, so an older entry with no end was cut off.
+var RUN_LIMIT_MS = 25000;
 var SESSION_LIST_TTL_MS = 2 * 60 * 1000;
 var REFRESH_MARGIN_S = 120;
 var LEASE_MS = 15000;
@@ -146,6 +150,80 @@ function createService(env) {
   function writeLocal(key, value) {
     try { if (value == null) local.removeItem(key); else local.setItem(key, JSON.stringify(value)); } catch (e) {}
   }
+
+  // --- Debug log ---
+  // One entry per message, saved at every step, because the phone app can end a run without warning:
+  // the last step saved is then where it stopped. It never holds message text, chat titles or the address.
+
+  function startTrace(name, facts) {
+    var startedAt = now();
+    var id = String(startedAt) + '-' + Math.random().toString(36).slice(2, 8);
+    var entry = Object.assign({ id: id, at: startedAt, action: name, steps: [] }, facts);
+    function save(isNew) {
+      var log = readLocal(DEBUG_LOG);
+      if (!log || !Array.isArray(log.entries)) return; // off, or turned off meanwhile
+      var index = log.entries.findIndex(function (e) { return e.id === id; });
+      if (index >= 0) log.entries[index] = entry;
+      else if (isNew) log.entries.unshift(entry);
+      else return; // cleared meanwhile
+      log.entries = log.entries.slice(0, DEBUG_ENTRIES);
+      writeLocal(DEBUG_LOG, log);
+    }
+    save(true);
+    return {
+      step: function (text) { entry.steps.push({ ms: now() - startedAt, text: text }); save(); },
+      sending: function () { entry.sending = true; this.step('Handing the message to Hermes'); },
+      end: function (result, detail) {
+        entry.result = result;
+        entry.detail = detail || '';
+        entry.ms = now() - startedAt;
+        save();
+      },
+    };
+  }
+
+  // Error text can quote a chat title, what was asked for, or the address.
+  function withoutNames(text) {
+    var base = settings().base;
+    text = String(text || '').replace(/".*"/g, '"..."').replace(/(matches "\.\.\."): .*/, '$1');
+    return base ? text.split(hostOf(base)).join('the saved address') : text;
+  }
+
+  async function traced(name, args, run) {
+    var message = String(args.message || '').trim();
+    var trace = startTrace(name, { length: message.length, named: !!args.chat_id, destination: destinationKind() });
+    try {
+      var result = await run(trace);
+      trace.end(result.uncertain ? 'uncertain' : result.skipped ? 'skipped' : 'accepted');
+      delete result.uncertain;
+      delete result.skipped;
+      return result;
+    } catch (error) {
+      var known = error && error.code;
+      trace.end(error && error.sent === true && !error.notSent ? 'uncertain' : 'not sent',
+        known ? error.code + ': ' + withoutNames(error.message) : 'Unexpected ' + (error && error.name || 'error'));
+      throw error;
+    }
+  }
+
+  function destinationKind() {
+    var chosen = settings().destination || 'new';
+    return ['new', 'ongoing', 'latest'].indexOf(chosen) >= 0 ? chosen : 'chosen chat';
+  }
+
+  function debugLog() {
+    var log = readLocal(DEBUG_LOG);
+    return { on: !!log, entries: (log && log.entries || []).map(function (entry) {
+      var result = entry.result;
+      var detail = entry.detail || '';
+      if (!result && now() - entry.at > RUN_LIMIT_MS) {
+        result = entry.sending ? 'uncertain' : 'not sent';
+        detail = 'The Pebble app ended the run before it finished';
+      }
+      return Object.assign({}, entry, { result: result || 'in progress', detail: detail });
+    }) };
+  }
+
   async function credentials() {
     try { return JSON.parse(await secure.getItem(CREDENTIALS)) || null; } catch (e) { return null; }
   }
@@ -439,7 +517,7 @@ function createService(env) {
     } catch (e) {}
   }
 
-  async function sendToAgent(args) {
+  async function sendToAgent(args, trace) {
     var message = String((args && args.message) || '').trim();
     if (!message) throw PluginError('INVALID_ARGS', 'Nothing to send');
     if (message.length > MAX_MESSAGE) throw PluginError('INVALID_ARGS', 'That message is too long for Hermes from the watch');
@@ -451,21 +529,28 @@ function createService(env) {
       if (!message) throw PluginError('INVALID_ARGS', 'Say a message after “' + phrase + '”');
     }
     var startPrefs = settings();
+    trace.step(fresh ? 'New-session phrase heard' : 'Choosing the chat');
     var target = await resolveTarget(fresh ? 'new' : args && args.chat_id);
     if (target && isMessagingSource(target.source) && settings().messagingReadOnly) {
       throw PluginError('INVALID_ARGS', '"' + target.title + '" is a ' + target.source + ' chat; reply there instead');
     }
-    return deliver(target, message, startPrefs);
+    return deliver(target, message, startPrefs, trace);
   }
 
-  async function deliver(target, message, startPrefs) {
+  async function deliver(target, message, startPrefs, trace) {
     // Reply with voice: ask the wristbound-voice Hermes plugin to speak the reply to exactly this
     // message, then send it with the ordinary prompt.submit. Arming first means the turn is
     // never sent twice; if the plugin is missing the message still goes, as text only.
-    var voice = settings().voiceReplies ? await armVoiceReply(message, target && target.id) : null;
+    trace.step(target ? 'Chat ' + target.id : 'A new session');
+    var voice = null;
+    if (settings().voiceReplies) {
+      trace.step('Asking for a voice reply');
+      voice = await armVoiceReply(message, target && target.id);
+      if (voice === false) trace.step('No voice reply: the voice plugin did not answer');
+    }
     var outcome;
     try {
-      outcome = await sendPrompt(target, message);
+      outcome = await sendPrompt(target, message, trace);
     } catch (error) {
       // Only when the message certainly did not go: after prompt.submit left, Hermes may run it.
       if (voice && (error.sent !== true || error.notSent)) await cancelVoiceArm(voice);
@@ -474,11 +559,13 @@ function createService(env) {
     return receipt(target, message, startPrefs, outcome, voice);
   }
 
-  async function sendPrompt(target, message) {
+  async function sendPrompt(target, message, trace) {
+    trace.step('Connecting to Hermes');
     var current = await signedIn();
     var url = await socketUrl(current);
     return gatewaySession(url, async function (call) {
       var runtime, stored;
+      trace.step('Connected; opening the chat');
       if (target) {
         var resumed = await call('session.resume', { session_id: target.id, omit_messages: true });
         runtime = resumed.session_id;
@@ -489,7 +576,9 @@ function createService(env) {
         stored = created.stored_session_id;
       }
       if (!runtime) throw PluginError('UNKNOWN', 'Hermes did not open the session; not sent');
+      trace.sending();
       var ack = await call('prompt.submit', { session_id: runtime, text: message, queued: true }, true);
+      trace.step('Hermes answered: ' + String(ack.status));
       if (ack.status === 'rejected') {
         var declined = PluginError('INVALID_ARGS', 'Hermes declined the message; not sent');
         declined.notSent = true;
@@ -529,6 +618,7 @@ function createService(env) {
         (voice === false ? ' No voice reply: the Hermes voice plugin is not set up.' : ''),
       refreshed: ['agent/chats', 'hermes/status', 'hermes/watch'],
       session_id: outcome.stored || null,
+      uncertain: !!outcome.uncertain, // for the debug log; traced() takes it off
     };
   }
 
@@ -553,18 +643,19 @@ function createService(env) {
   }
 
   // A button with nothing to type: pick the most recent chat up again, whatever the destination setting.
-  async function continueLastChat(args) {
+  async function continueLastChat(args, trace) {
     var message = String((args && args.message) || '').trim();
     if (message.length > MAX_MESSAGE) throw PluginError('INVALID_ARGS', 'That message is too long for Hermes from the watch');
+    trace.step('Finding the latest chat');
     var target = await latestConversation();
-    if (message) return deliver(target, message, settings());
+    if (message) return deliver(target, message, settings(), trace);
     var last = readLocal(CONTINUED);
     if (last && last.id === target.id && now() - last.at < CONTINUE_REPEAT_MS) {
-      return { text: 'Already asked "' + target.title + '" to continue.' };
+      return { text: 'Already asked "' + target.title + '" to continue.', skipped: true };
     }
     writeLocal(CONTINUED, { id: target.id, at: now() });
     try {
-      return await deliver(target, 'Continue.', settings());
+      return await deliver(target, 'Continue.', settings(), trace);
     } catch (error) {
       if (error.sent !== true || error.notSent) writeLocal(CONTINUED, null); // it never went: let them try again
       throw error;
@@ -748,9 +839,10 @@ function createService(env) {
 
   async function action(requestBody) {
     var name = requestBody && requestBody.action;
-    if (name === 'send_to_agent') return sendToAgent(requestBody.args || {});
+    var args = requestBody && requestBody.args || {};
+    if (name === 'send_to_agent') return traced(name, args, function (trace) { return sendToAgent(args, trace); });
     if (name === 'read_latest_reply') return latestReply(requestBody.args || {});
-    if (name === 'continue_last_chat') return continueLastChat(requestBody.args || {});
+    if (name === 'continue_last_chat') return traced(name, args, function (trace) { return continueLastChat(args, trace); });
     if (name === 'approve') return answerApproval(requestBody.args || {}, 'once');
     if (name === 'deny') return answerApproval(requestBody.args || {}, 'deny');
     throw PluginError('INVALID_REQUEST', 'Unknown action');
@@ -836,6 +928,12 @@ function createService(env) {
       if (phrase === DEFAULT_FRESH_PHRASE) delete saved.freshPhrase; else saved.freshPhrase = phrase;
       writeLocal(SETTINGS, saved);
       return status();
+    }
+    if (type === 'debugLog') {
+      // `on` turns it on or off, and off forgets what was kept; `clear` empties it. Neither just reads it.
+      if (message.on === false) writeLocal(DEBUG_LOG, null);
+      else if (message.clear ? readLocal(DEBUG_LOG) : message.on === true && !readLocal(DEBUG_LOG)) writeLocal(DEBUG_LOG, { entries: [] });
+      return debugLog();
     }
     throw PluginError('INVALID_REQUEST', 'Unknown settings message');
   }

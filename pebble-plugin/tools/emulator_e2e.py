@@ -195,6 +195,7 @@ def main(pbw_path):
         results['chats'] = plugin.read('agent', 'chats', None, None)
         results['status'] = plugin.read('hermes', 'status', None, None)
         config({'type': 'destination', 'destination': 'ongoing'})
+        config({'type': 'debugLog', 'on': True})
         results['send_new'] = plugin.invoke('send_to_agent', {'message': 'First capture'})
         results['continue_first'] = plugin.invoke('send_to_agent', {'message': 'First follow-up'})
         results['start_fresh'] = plugin.invoke('send_to_agent', {'message': 'New Hermes session, then Fresh capture'})
@@ -213,6 +214,7 @@ def main(pbw_path):
         results['deny_second'] = plugin.invoke('deny', {'instanceId': 'ap-2'})
         gevent.sleep(2.1)
         results['approve_seen'] = plugin.invoke('approve', {})
+        results['debug_log'] = config({'type': 'debugLog'})
         results['watch_after'] = plugin.read('hermes', 'watch', None, None)
         gevent.sleep(0.5)
         results['hermes_saw'] = {'logins': STATE['logins'], 'bad_params': STATE['bad_params'], 'submits': STATE['submits'],
@@ -233,6 +235,8 @@ def main(pbw_path):
           and STATE['submits'][2]['text'] == 'Fresh capture' and results['send_new'].get('ok')
           and 'session token' in results['password_off'].get('error', '')
           and 'did not accept that token' in results['bad_token'].get('error', '')
+          and [e['result'] for e in results['debug_log']['entries']].count('accepted') == 7
+          and [e['result'] for e in results['debug_log']['entries']].count('not sent') == 1
           and not STATE['logins'] and not STATE['bad_params']
           and results['send_named'].get('ok') and not results['unknown_chat'].get('ok') and not problems)
     sys.exit(0 if ok else 1)

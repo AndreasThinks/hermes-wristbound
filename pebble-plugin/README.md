@@ -17,7 +17,8 @@ address as the companion ([docs/HERMES_API.md](../docs/HERMES_API.md)).
 1. Install [Hermes for Index (Experimental)](https://apps.repebble.com/77caeb14dc3f4d3c8367ab82) in the Pebble phone app. You do not need the Wristbound watchapp or companion APK.
 2. On your Hermes host, set a deployment session token: set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value (or `file:<path>`) in `~/.hermes/.env` (or the gateway's service environment), then run `hermes gateway restart`. This works on stock Hermes, alongside password or browser sign-in, and survives Hermes updates.
 3. Open **Apps → Plugins → Hermes → Settings**. Enter the HTTPS address of your Hermes gateway's Webapp (port 9120), not the API port, such as a private Tailscale address reachable from your phone; the [install guide](../docs/INSTALL.md#2-make-your-hermes-reachable-securely) shows how to set it up. An older `hermes dashboard` address still works until Hermes removes it. Paste the session token.
-4. Sign in and choose a **Destination**. Index can then send a request with “Tell Hermes …”. Open Hermes to see the reply. The send receipt confirms acceptance, not completion.
+4. Sign in and choose a **Destination**.
+5. Choose how you address it. In the Pebble app's Index settings, under **Ring Button**, open **Hold & Talk**, tap **Other agents** and pick Hermes: everything you hold and say then goes to Hermes, with no “Tell Hermes” needed ([Pebble's steps](https://help.repebble.com/en/articles/15900461-index-01-faq-and-tips)). If you leave Index's own agent there, start with “Tell Hermes …”. Open Hermes to see the reply. The send receipt confirms acceptance, not completion.
 
 **The plugin signs in with the dashboard session token only.** The Pebble app's `fetch` always follows redirects, so the plugin cannot complete password sign-in on stock Hermes, and the old server patch that made it possible was lost on every Hermes update, so it has been removed. The token does not expire and opens the whole dashboard: keep it secret, and change the value and restart the gateway to revoke it. Leave `dashboard.session_token_auth.enabled` unset or `true`. Background is in the [dashboard compatibility notes](compatibility/README.md). Do not expose a loopback-only dashboard to the internet.
 
@@ -37,6 +38,19 @@ To start fresh from Index, lead with **“New Hermes session, then …”** and 
 Turn on **Reply with voice** in Settings and Hermes answers each message you dictate with a voice reply, like `/voice`, which Wristbound alerts with Play. Other messages in the same chat stay text, and a voice request sent to a named chat applies only there. If the message is not sent, the voice request is withdrawn. This needs the [wristbound-voice Hermes plugin](../hermes-plugin/README.md) on your Hermes; without it the plugin sends the message as text and the receipt says “No voice reply”. The message is always sent once, with the normal `prompt.submit`, so it still queues behind a busy chat.
 
 If Ringbearer or another webhook handles the same gesture, use only one delivery route for an actionable request. A connection loss or a Hermes that stops answering after submission can leave delivery uncertain. Check Hermes before repeating; the plugin does not automatically resend. Where the plugin host has timers (the emulator does), a send gives up after about 10 seconds without Hermes' ready signal, or 15 seconds on any step before the message leaves, and says *not sent*; once the message has left it waits up to 20 seconds for Hermes to confirm, then says to check Hermes. The Pebble phone app's host has no timers, so there a stalled send ends at the host's own limit of about 20 seconds.
+
+## When a message does not arrive
+
+Turn on **Debug log** at the bottom of the plugin's Settings, use Index as usual, and come back after one goes missing. The log is off by default and covers messages sent from then on.
+
+| What the log shows | What happened |
+| --- | --- |
+| No entry at that time | Index never passed the message to Hermes. Set **Hold & Talk** to Hermes, or start with “Tell Hermes”, and check the transcript in the Index feed |
+| **NOT SENT** | The plugin stopped before handing the message over. The reason is underneath, such as Hermes being unreachable or the sign-in having expired. It is safe to send again |
+| **May have arrived** | The connection was lost, or the Pebble app ended the run, after the message was handed over. Check Hermes before sending again |
+| **Accepted by Hermes** | Hermes has it. Look at the chat or session named in the steps |
+
+It keeps the last 30 messages on the phone: times, length, the chat's ID, each step and any error, which can include Hermes' own error text. It does not record what you said, chat titles, your address or your token. **Copy** puts it on the clipboard to share; turning the log off deletes it.
 
 ## On your watch face
 
@@ -83,7 +97,7 @@ NO_PROXY='*' "$(dirname "$(readlink -f "$(which pebble)")")/python" tools/emulat
 dashboard over HTTPS and WebSocket. It verifies sign-in, session routing, sources, approvals, and reply readback against a fixture. This is not a test of speech recognition on a physical Index.
 
 To try it on a phone, sideload `build/pebble-plugin.pbw` in a plugin-capable Pebble app, open
-**Apps → Plugins → Hermes**, sign in, then ask Index to "tell Hermes …".
+**Apps → Plugins → Hermes**, sign in, then set Index's **Hold & Talk** to Hermes or ask Index to "tell Hermes …".
 
 ## Known limits
 

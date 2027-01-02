@@ -12,7 +12,7 @@ One look for every part of Hermes Wristbound: the watch app, the Android compani
 |------|-----|------------|
 | Watch app | the Wristbound watch app | *Hermes Wristbound* in the watch launcher, *HERMES WRISTBOUND* on the splash (`watch/`) |
 | Phone companion | the Wristbound companion | Android app name *Hermes Wristbound*; *Wristbound* under the launcher icon, where the full name would be cut off (`android/`) |
-| Index plugin | the Hermes Wristbound Index plugin | Pebble Store: *Hermes for Index*; appears as *Hermes* in Index, because that is the name you say ("Tell Hermes …"); its settings page carries the Hermes Wristbound mark (`pebble-plugin/`) |
+| Index plugin | the Hermes Wristbound Index plugin | Pebble Store: *Hermes for Index*; appears as *Hermes* in Index, because that is the name you say ("Tell Hermes …") and pick under Hold & Talk; its settings page carries the Hermes Wristbound mark (`pebble-plugin/`) |
 | Voice plugin | the Hermes Wristbound voice plugin | Hermes plugin `wristbound-voice`, labelled *Hermes Wristbound voice* (`hermes-plugin/`) |
 
 *Hermes* alone means Hermes Agent, the assistant this connects to. Don't call any part of Wristbound "Hermes".
