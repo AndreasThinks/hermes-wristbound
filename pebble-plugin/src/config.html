@@ -28,6 +28,8 @@
   button.secondary { background: transparent; color: var(--text); border-color: var(--rule); }
   .row { display: flex; gap: 10px; align-items: center; margin-top: 14px; }
   .row input { width: 20px; }
+  textarea { width: 100%; box-sizing: border-box; height: 260px; margin-top: 12px; padding: 11px 12px; border: 1px solid var(--rule); border-radius: 0; background: var(--panel); color: var(--note); font: 12px/1.5 ui-monospace, monospace; }
+  .row button { flex: 1; margin-top: 0; }
   .hidden { display: none; }
   #message { min-height: 1.4em; margin-top: 14px; color: var(--signal); }
   #message.error { color: var(--error); }
@@ -65,6 +67,17 @@
   <h2>Account</h2>
   <p id="who"></p>
   <button id="disconnect" class="secondary">Sign out</button>
+</section>
+
+<section id="debug">
+  <h2>Debug log</h2>
+  <div class="row"><input id="debug-on" type="checkbox"><label for="debug-on" style="margin:0;font-weight:400">Keep a log of messages from Index</label></div>
+  <p>Turn this on if messages go missing. It keeps how far each of the last 30 messages got, on this phone only, without their text. Turning it off deletes it.</p>
+  <div id="debug-view" class="hidden">
+    <p>If you spoke a message and it is not listed, Index never passed it to Hermes. In Index settings, set <b>Hold &amp; Talk</b> to Hermes, or start with “Tell Hermes”.</p>
+    <textarea id="debug-text" readonly aria-label="Debug log"></textarea>
+    <div class="row"><button id="debug-refresh" class="secondary">Refresh</button><button id="debug-copy" class="secondary">Copy</button><button id="debug-clear" class="secondary">Clear</button></div>
+  </div>
 </section>
 
 <div id="message" role="status"></div>
@@ -159,9 +172,41 @@
       .then(function (status) { showFreshPhrase(status); say('Saved.'); })
       .catch(function (e) { say(e.message, true); return send({ type: 'status' }).then(showFreshPhrase).catch(function () {}); });
   });
+  var resultWords = { accepted: 'Accepted by Hermes', uncertain: 'May have arrived: check Hermes', 'not sent': 'NOT SENT', skipped: 'Skipped as a repeat', 'in progress': 'In progress' };
+  function debugText(entries) {
+    if (!entries.length) return 'No messages yet.';
+    return entries.map(function (e) {
+      var lines = [new Date(e.at).toLocaleString() + '  ' + (resultWords[e.result] || e.result) + (e.ms != null ? ' (' + (e.ms / 1000).toFixed(1) + ' s)' : '')];
+      if (e.detail) lines.push('  ' + e.detail);
+      lines.push('  ' + e.action + ', ' + e.length + ' characters, ' + (e.named ? 'chat named in the request' : 'destination: ' + e.destination));
+      e.steps.forEach(function (s) { lines.push('  ' + (s.ms / 1000).toFixed(1) + ' s  ' + s.text); });
+      return lines.join('\n');
+    }).join('\n\n');
+  }
+  function showDebug(log) {
+    $('debug-on').checked = log.on;
+    $('debug-view').classList.toggle('hidden', !log.on);
+    $('debug-text').value = debugText(log.entries);
+  }
+  function debug(message, done) {
+    return send(Object.assign({ type: 'debugLog' }, message)).then(function (log) { showDebug(log); if (done) say(done); })
+      .catch(function (e) { say(e.message, true); });
+  }
+  $('debug-on').addEventListener('change', function () { debug({ on: $('debug-on').checked }, 'Saved.'); });
+  $('debug-refresh').addEventListener('click', function () { debug({}, 'Refreshed.'); });
+  $('debug-clear').addEventListener('click', function () { debug({ clear: true }, 'Log cleared.'); });
+  $('debug-copy').addEventListener('click', function () {
+    // Selecting first also leaves the text ready to copy by hand if the app blocks the clipboard.
+    $('debug-text').focus();
+    $('debug-text').select();
+    var copied = false;
+    try { copied = document.execCommand('copy'); } catch (e) {}
+    say(copied ? 'Log copied.' : 'Could not copy. The log is selected: use your phone’s Copy.', !copied);
+  });
   Pebble.addEventListener('ready', function (e) {
     if (e.target !== 'plugin') return;
     send({ type: 'status' }).then(show).catch(function (err) { say(err.message, true); });
+    debug({});
   });
 </script>
 </body>

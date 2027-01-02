@@ -20,10 +20,10 @@ Hermes Wristbound is one product in three parts. Each works on its own, and they
 | Part | Lives on | What it does |
 |------|----------|--------------|
 | **[Watch app](docs/FEATURES.md)** with its Android companion (`watch/`, `android/`) | Pebble + Android phone | The full Hermes client on the wrist: browse sessions, read conversations as they stream in, reply by dictation or quick reply, approve steps, and play Hermes' audio on headphones, the phone or the watch speaker. |
-| **[Index plugin](pebble-plugin/README.md)** (`pebble-plugin/`) | Pebble phone app (Android and iOS) | Makes Hermes an agent for the Index ring and any plugin-aware app: say "Tell Hermes …" and the message goes straight to Hermes. Optional *Reply with voice*. |
+| **[Index plugin](pebble-plugin/README.md)** (`pebble-plugin/`) | Pebble phone app (Android and iOS) | Makes Hermes an agent for the Index ring and any plugin-aware app: set **Hold & Talk** to Hermes and just speak, or start with "Tell Hermes …", and the message goes straight to Hermes. Optional *Reply with voice*. |
 | **[Voice plugin](hermes-plugin/README.md)** `wristbound-voice` (`hermes-plugin/`) | Your Hermes host | Speaks the reply to a message you dictated, with your own Hermes TTS, and keeps the clip so the watch can play it. No modified Hermes needed. |
 
-Together: you say *"Tell Hermes to …"* to Index, the Index plugin sends it, the voice plugin speaks the answer, and the watch buzzes once with **Play**.
+Together: you speak to Index, the Index plugin sends it, the voice plugin speaks the answer, and the watch buzzes once with **Play**.
 
 <p>
   <img src="docs/screenshots/home.png" width="144" alt="Home: New session, Recent audio, Sessions">
@@ -81,7 +81,7 @@ Every part shares one look, **Phosphor**: black glass, **green `#00FFAA`** for a
 
 ## Status
 
-**Experimental.** Current versions in this repository: watch app 0.6.13, Android companion 0.6.24, Index plugin 0.1.17, voice plugin 0.2.0. Session browsing, replies and phone/headphone playback have been used on a Pixel 9a with Hermes 0.22.2 and a Pebble Time 2; the Index plugin has been used on a Pixel with Index. Newer paths (native notification actions, live updates, voice replies, watch-speaker playback, and pet home) pass automated and emulator tests and still need hardware checks, listed in [Testing](docs/TESTING.md). The companion is a sideloaded APK, not a Play Store app, and there is no iOS companion. Release notes are in [docs/](docs/); [Releasing](docs/RELEASING.md) covers how a GitHub release builds and publishes every part.
+**Experimental.** Current versions in this repository: watch app 0.6.13, Android companion 0.6.24, Index plugin 0.1.18, voice plugin 0.2.0. Session browsing, replies and phone/headphone playback have been used on a Pixel 9a with Hermes 0.22.2 and a Pebble Time 2; the Index plugin has been used on a Pixel with Index. Newer paths (native notification actions, live updates, voice replies, watch-speaker playback, and pet home) pass automated and emulator tests and still need hardware checks, listed in [Testing](docs/TESTING.md). The companion is a sideloaded APK, not a Play Store app, and there is no iOS companion. Release notes are in [docs/](docs/); [Releasing](docs/RELEASING.md) covers how a GitHub release builds and publishes every part.
 
 ## Develop
 

@@ -686,6 +686,83 @@ test('continue_last_chat can be pressed again when it was certainly not sent, bu
   }
 });
 
+const readLog = (f) => f.service.config({ type: 'debugLog' });
+
+test('the debug log is off by default, and turning it off deletes it', async () => {
+  const f = fixture();
+  await f.signIn();
+  await f.service.action({ action: 'send_to_agent', args: { message: 'one' } });
+  assert.deepEqual(await readLog(f), { on: false, entries: [] });
+  assert.ok(!f.local.has('hermes.debug.v1'));
+  await f.service.config({ type: 'debugLog', on: true });
+  const result = await f.service.action({ action: 'send_to_agent', args: { message: 'two' } });
+  assert.deepEqual(Object.keys(result).sort(), ['refreshed', 'session_id', 'text']);
+  await f.service.config({ type: 'debugLog', on: true });
+  assert.equal((await readLog(f)).entries.length, 1, 'turning it on again keeps it');
+  assert.deepEqual((await f.service.config({ type: 'debugLog', clear: true })), { on: true, entries: [] });
+  await f.service.config({ type: 'debugLog', on: false });
+  assert.ok(!f.local.has('hermes.debug.v1'));
+  await f.service.config({ type: 'debugLog', clear: true });
+  assert.equal((await readLog(f)).on, false, 'clearing does not turn it on');
+});
+
+test('the debug log follows a send without keeping its words, chat title, address or token', async () => {
+  const f = fixture();
+  await f.signIn();
+  await f.service.config({ type: 'debugLog', on: true });
+  await f.service.action({ action: 'send_to_agent', args: { message: 'Buy secret milk', chat_id: 'Groceries' } });
+  await assert.rejects(f.service.action({ action: 'send_to_agent', args: { message: 'x', chat_id: 'repo' } }), /Repo cleanup/);
+  const [failed, sent] = (await readLog(f)).entries;
+  assert.equal(sent.result, 'accepted');
+  assert.equal(sent.length, 15);
+  assert.equal(sent.steps.at(-1).text, 'Hermes answered: started');
+  assert.equal(failed.result, 'not sent');
+  assert.equal(failed.detail, 'INVALID_ARGS: More than one Hermes chat matches "..."');
+  assert.doesNotMatch(f.local.get('hermes.debug.v1'), /secret|Groceries|Repo|tail1234|AT1|TICKET/);
+});
+
+test('the debug log tells not sent from uncertain, and names an unreachable Hermes', async () => {
+  const lost = fixture({ gateway: { 'prompt.submit': () => 'drop' } });
+  const early = fixture({ gateway: { 'session.create': () => 'drop' } });
+  const offline = fixture({ routes: { 'POST /api/auth/ws-ticket': () => { throw new Error('offline'); } } });
+  for (const [f, result] of [[lost, 'uncertain'], [early, 'not sent'], [offline, 'not sent']]) {
+    await f.signIn();
+    await f.service.config({ type: 'debugLog', on: true });
+    await assert.rejects(f.service.action({ action: 'send_to_agent', args: { message: 'x' } }));
+    assert.equal((await readLog(f)).entries[0].result, result);
+  }
+  assert.equal((await readLog(offline)).entries[0].detail, 'PLUGIN_UNAVAILABLE: Could not reach Hermes at the saved address');
+});
+
+test('a run the phone app ends part-way still shows where it stopped', async () => {
+  for (const [method, result] of [['session.create', 'not sent'], ['prompt.submit', 'uncertain']]) {
+    const f = fixture({ gateway: { [method]: () => 'hang' }, timeouts: { ready: 1e6, call: 1e6, submit: 1e6 } });
+    f.env.setTimeout = () => null; f.env.clearTimeout = () => {}; // as on the phone: no timers
+    f.service = createService(f.env);
+    await f.signIn();
+    await f.service.config({ type: 'debugLog', on: true });
+    f.service.action({ action: 'send_to_agent', args: { message: 'x' } }); // never settles
+    await new Promise((done) => setTimeout(done, 20));
+    assert.equal((await readLog(f)).entries[0].result, 'in progress');
+    f.clock.now += 30000;
+    const [entry] = (await readLog(f)).entries;
+    assert.equal(entry.result, result);
+    assert.match(entry.detail, /ended the run/);
+  }
+});
+
+test('the debug log keeps the newest 30, and a full store never stops a send', async () => {
+  const f = fixture();
+  await f.signIn();
+  await f.service.config({ type: 'debugLog', on: true });
+  for (let i = 1; i <= 32; i++) await f.service.action({ action: 'send_to_agent', args: { message: 'x'.repeat(i) } });
+  const { entries } = await readLog(f);
+  assert.equal(entries.length, 30);
+  assert.equal(entries[0].length, 32);
+  f.env.local.setItem = () => { throw new Error('quota'); };
+  assert.match((await f.service.action({ action: 'send_to_agent', args: { message: 'still goes' } })).text, /^Sent to/);
+});
+
 test('button actions take no required arguments, and every handled source and action is declared', () => {
   const { plugin } = require('../package.json').pebble;
   const action = (name) => plugin.actions.find((a) => a.name === name);

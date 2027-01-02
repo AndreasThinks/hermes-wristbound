@@ -130,9 +130,9 @@ The Index plugin runs inside the Pebble phone app, on Android or iOS, and makes 
 2. On your Hermes host, set `HERMES_DASHBOARD_SESSION_TOKEN` to a long random value in `~/.hermes/.env` (or the gateway's service environment), then run `hermes gateway restart`. The plugin signs in with this token only; password sign-in is not available in the plugin.
 3. Open **Apps → Plugins → Hermes → Settings**, enter the same address as in section 2, and paste the session token.
 4. Choose a **Destination**: the most recently active conversation, one Index conversation, a new session each time, or a named chat.
-5. Say "Tell Hermes …" to Index. The receipt says *Sent*; the answer arrives in Hermes, and on the watch if the companion is set up.
+5. To send everything you hold and say to Hermes, open Index settings in the Pebble app, tap **Hold & Talk** under **Ring Button**, then **Other agents → Hermes**. To keep Index's own agent there, start with "Tell Hermes …" instead. The receipt says *Sent*; the answer arrives in Hermes, and on the watch if the companion is set up.
 
-The token does not expire and opens your whole Hermes, so keep it secret; change it and restart the gateway to revoke it. See the [plugin README](../pebble-plugin/README.md) for destinations, starting a fresh session by voice, and [compatibility notes](../pebble-plugin/compatibility/README.md).
+The token does not expire and opens your whole Hermes, so keep it secret; change it and restart the gateway to revoke it. If a message does not arrive, turn on **Debug log** in the plugin's settings and [see where it stopped](../pebble-plugin/README.md#when-a-message-does-not-arrive). See the [plugin README](../pebble-plugin/README.md) for destinations, starting a fresh session by voice, and [compatibility notes](../pebble-plugin/compatibility/README.md).
 
 ### Terminal Dogma and other ways to connect
 
